@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     # the app authenticates with an Entra ID token instead (added in a later phase).
     database_password: str | None = None
 
+    daily_question_limit: int = 200
+
     @field_validator("chat_temperature", mode="before")
     @classmethod
     def _blank_temperature_is_unset(cls, value: object) -> object:

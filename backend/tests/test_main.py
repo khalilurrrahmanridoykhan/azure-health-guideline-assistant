@@ -1,0 +1,130 @@
+"""HTTP-layer wiring tests. Azure-dependent pieces (the OpenAI client and
+the answer model) are faked, per the build brief's CI rule that PRs run
+unit tests with a fake model - no Azure access, no cost. The local
+Postgres is real (it's free and already running for Phase 2/3 dev work).
+"""
+
+import datetime
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.app.config import get_settings
+from backend.app.db import connect_with_vector
+from backend.app.limits import PerIpRateLimiter
+from backend.app.main import app, get_answer_model, get_openai_client
+from backend.app.schemas import ModelAnswer, ModelClaim
+
+
+class _FakeEmbeddingData:
+    def __init__(self, embedding: list[float]):
+        self.embedding = embedding
+
+
+class _FakeEmbeddingResponse:
+    def __init__(self, n: int):
+        self.data = [_FakeEmbeddingData([0.0] * 1536) for _ in range(n)]
+
+
+class _FakeEmbeddings:
+    def create(self, model: str, input: list[str]):
+        return _FakeEmbeddingResponse(len(input))
+
+
+class FakeOpenAIClient:
+    """Stands in for the real OpenAI client: no Azure call, no cost."""
+
+    def __init__(self):
+        self.embeddings = _FakeEmbeddings()
+
+    def with_options(self, **kwargs):
+        return self
+
+
+class FakeAnswerModel:
+    def __init__(self, scripted: ModelAnswer | None = None):
+        self.scripted = scripted or ModelAnswer(status="not_found", claims=[])
+
+    def ask(self, system_prompt: str, user_message: str) -> ModelAnswer:
+        return self.scripted
+
+
+def _clear_daily_usage() -> None:
+    conn = connect_with_vector(get_settings())
+    conn.execute("DELETE FROM daily_usage")
+    conn.commit()
+    conn.close()
+
+
+@pytest.fixture(autouse=True)
+def _clean_slate():
+    app.state.rate_limiter = PerIpRateLimiter()
+    _clear_daily_usage()
+    app.dependency_overrides[get_openai_client] = lambda: FakeOpenAIClient()
+    app.dependency_overrides[get_answer_model] = lambda: FakeAnswerModel()
+    yield
+    app.dependency_overrides.clear()
+    _clear_daily_usage()
+
+
+client = TestClient(app)
+
+
+def test_health_does_not_touch_db_or_model():
+    app.dependency_overrides.clear()  # health must work with nothing wired up
+    response = client.get("/api/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_ready_reports_db_reachable():
+    response = client.get("/api/ready")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ready"}
+
+
+def test_meta_returns_the_ingested_document_and_no_fabricated_score():
+    response = client.get("/api/meta")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["title"]
+    assert body["latest_evaluation"] is None  # no eval run exists yet - never invented
+
+
+def test_ask_rejects_question_shorter_than_five_characters():
+    response = client.post("/api/ask", json={"question": "hi"})
+    assert response.status_code == 422
+
+
+def test_ask_rejects_question_longer_than_500_characters():
+    response = client.post("/api/ask", json={"question": "a" * 501})
+    assert response.status_code == 422
+
+
+def test_ask_returns_not_found_when_fake_model_has_nothing_to_say():
+    response = client.post("/api/ask", json={"question": "What is the treatment for malaria?"})
+    assert response.status_code == 200
+    assert response.json() == {"status": "not_found", "claims": []}
+
+
+def test_ask_per_ip_limit_returns_429_on_the_11th_request():
+    for _ in range(10):
+        response = client.post("/api/ask", json={"question": "What is the treatment?"})
+        assert response.status_code == 200
+
+    eleventh = client.post("/api/ask", json={"question": "What is the treatment?"})
+    assert eleventh.status_code == 429
+
+
+def test_ask_daily_limit_returns_429_once_the_cap_is_reached(monkeypatch):
+    from backend.app import config
+
+    original = config.get_settings()
+    patched = original.model_copy(update={"daily_question_limit": 1})
+    app.dependency_overrides[config.get_settings] = lambda: patched
+
+    first = client.post("/api/ask", json={"question": "What is the treatment?"})
+    assert first.status_code == 200
+
+    second = client.post("/api/ask", json={"question": "What is the treatment?"})
+    assert second.status_code == 429

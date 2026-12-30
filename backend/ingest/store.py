@@ -1,15 +1,8 @@
 import datetime
 
 import psycopg
-from pgvector.psycopg import register_vector
 
 from backend.ingest.chunk import ChunkDraft
-
-
-def connect_with_vector(dsn: str) -> psycopg.Connection:
-    conn = psycopg.connect(dsn)
-    register_vector(conn)
-    return conn
 
 
 def upsert_document(

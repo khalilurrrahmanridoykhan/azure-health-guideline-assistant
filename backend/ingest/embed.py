@@ -1,17 +1,3 @@
-from openai import OpenAI
+from backend.app.embedding import embed_texts
 
-BATCH_SIZE = 100
-
-
-def embed_texts(client: OpenAI, deployment: str, texts: list[str]) -> list[list[float]]:
-    """Embed in batches. Retries on rate limits via the SDK's built-in
-    exponential backoff (max_retries set on the client).
-    """
-    vectors: list[list[float]] = []
-    for start in range(0, len(texts), BATCH_SIZE):
-        batch = texts[start : start + BATCH_SIZE]
-        response = client.with_options(max_retries=5).embeddings.create(
-            model=deployment, input=batch
-        )
-        vectors.extend(item.embedding for item in response.data)
-    return vectors
+__all__ = ["embed_texts"]

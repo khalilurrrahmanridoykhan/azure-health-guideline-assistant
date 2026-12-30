@@ -1,0 +1,97 @@
+from collections.abc import Generator
+
+import psycopg
+from fastapi import Depends, FastAPI, HTTPException, Request
+from openai import OpenAI
+
+from backend.app.answer import AnswerModel, answer_question
+from backend.app.azure_client import build_openai_client
+from backend.app.config import Settings, get_settings
+from backend.app.db import connect_with_vector
+from backend.app.embedding import embed_one
+from backend.app.limits import PerIpRateLimiter, check_and_increment_daily_usage
+from backend.app.model_client import OpenAIAnswerModel
+from backend.app.retrieval import retrieve_top_chunks
+from backend.app.schemas import AskRequest, AskResponse
+
+app = FastAPI(title="Health Guideline Assistant API")
+app.state.rate_limiter = PerIpRateLimiter()
+
+
+def get_db_connection(
+    settings: Settings = Depends(get_settings),
+) -> Generator[psycopg.Connection, None, None]:
+    conn = connect_with_vector(settings)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def get_openai_client(settings: Settings = Depends(get_settings)) -> OpenAI:
+    return build_openai_client(settings)
+
+
+def get_answer_model(
+    settings: Settings = Depends(get_settings), client: OpenAI = Depends(get_openai_client)
+) -> AnswerModel:
+    return OpenAIAnswerModel(client, settings)
+
+
+def get_rate_limiter(request: Request) -> PerIpRateLimiter:
+    return request.app.state.rate_limiter
+
+
+@app.get("/api/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.get("/api/ready")
+def ready(conn: psycopg.Connection = Depends(get_db_connection)) -> dict:
+    with conn.cursor() as cur:
+        cur.execute("SELECT 1")
+    return {"status": "ready"}
+
+
+@app.get("/api/meta")
+def meta(conn: psycopg.Connection = Depends(get_db_connection)) -> dict:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT title, version_date, licence FROM documents ORDER BY ingested_at DESC LIMIT 1"
+        )
+        row = cur.fetchone()
+    if row is None:
+        return {"title": None, "version_date": None, "licence": None, "latest_evaluation": None}
+    title, version_date, licence = row
+    return {
+        "title": title,
+        "version_date": version_date.isoformat(),
+        "licence": licence,
+        # No evaluation run exists yet (that's Phase 5); never invent a score.
+        "latest_evaluation": None,
+    }
+
+
+@app.post("/api/ask", response_model=AskResponse)
+def ask(
+    body: AskRequest,
+    request: Request,
+    settings: Settings = Depends(get_settings),
+    client: OpenAI = Depends(get_openai_client),
+    model: AnswerModel = Depends(get_answer_model),
+    conn: psycopg.Connection = Depends(get_db_connection),
+    rate_limiter: PerIpRateLimiter = Depends(get_rate_limiter),
+) -> AskResponse:
+    client_ip = request.client.host if request.client else "unknown"
+
+    if not rate_limiter.allow(client_ip):
+        raise HTTPException(status_code=429, detail="Too many requests, try again shortly.")
+
+    if not check_and_increment_daily_usage(conn, settings.daily_question_limit):
+        raise HTTPException(status_code=429, detail="Daily question limit reached.")
+
+    query_embedding = embed_one(client, settings.embedding_deployment, body.question)
+    retrieved = retrieve_top_chunks(conn, query_embedding, body.question)
+    status, claims = answer_question(model, body.question, retrieved)
+    return AskResponse(status=status, claims=claims)

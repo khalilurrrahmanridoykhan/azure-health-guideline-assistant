@@ -5,10 +5,11 @@ import sys
 
 from backend.app.azure_client import build_openai_client
 from backend.app.config import get_settings
+from backend.app.db import connect_with_vector
 from backend.ingest.chunk import ChunkDraft, chunk_page
 from backend.ingest.embed import embed_texts
 from backend.ingest.extract import extract_pages
-from backend.ingest.store import connect_with_vector, replace_chunks, upsert_document
+from backend.ingest.store import replace_chunks, upsert_document
 
 DEFAULT_TITLE = "WHO Guidelines for Malaria"
 DEFAULT_SOURCE_URL = "https://who.int/publications/i/item/guidelines-for-malaria"
@@ -66,11 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     token_counts = [c.token_count for c in chunk_drafts]
 
     print("Storing in database...")
-    conn = connect_with_vector(
-        f"host={settings.database_host} port={settings.database_port} "
-        f"dbname={settings.database_name} user={settings.database_user} "
-        f"password={settings.database_password}"
-    )
+    conn = connect_with_vector(settings)
     try:
         document_id = upsert_document(
             conn, args.title, args.version_date, args.source_url, args.licence, sha256
