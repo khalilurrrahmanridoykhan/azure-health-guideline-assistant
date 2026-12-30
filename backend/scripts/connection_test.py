@@ -2,19 +2,13 @@
 embedding deployments. Run after `az login`; no API key is read or accepted.
 """
 
-from azure.identity import DefaultAzureCredential, get_bearer_token_provider
-from openai import OpenAI
-
+from backend.app.azure_client import build_openai_client
 from backend.app.config import get_settings
 
 
 def main() -> int:
     settings = get_settings()
-
-    token_provider = get_bearer_token_provider(
-        DefaultAzureCredential(), settings.azure_token_scope
-    )
-    client = OpenAI(base_url=settings.azure_openai_base_url, api_key=token_provider)
+    client = build_openai_client(settings)
 
     print(f"Base URL: {settings.azure_openai_base_url}")
     print(f"Token scope: {settings.azure_token_scope}")

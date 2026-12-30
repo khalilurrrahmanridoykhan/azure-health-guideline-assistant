@@ -13,6 +13,14 @@ class Settings(BaseSettings):
     embedding_deployment: str
     azure_token_scope: str = "https://ai.azure.com/.default"
 
+    database_host: str = "localhost"
+    database_port: int = 5432
+    database_name: str = "health_assistant"
+    database_user: str = "health_assistant"
+    # Local dev only (docker-compose throwaway password). Unset in Azure, where
+    # the app authenticates with an Entra ID token instead (added in a later phase).
+    database_password: str | None = None
+
     @field_validator("chat_temperature", mode="before")
     @classmethod
     def _blank_temperature_is_unset(cls, value: object) -> object:
