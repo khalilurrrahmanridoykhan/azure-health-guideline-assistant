@@ -2,6 +2,8 @@
 embedding deployments. Run after `az login`; no API key is read or accepted.
 """
 
+from openai import omit
+
 from backend.app.azure_client import build_openai_client
 from backend.app.config import get_settings
 
@@ -23,13 +25,11 @@ def main() -> int:
     assert len(vector) == 1536, f"expected 1536 dimensions, got {len(vector)}"
 
     print("\n--- Chat call ---")
-    chat_kwargs = {
-        "model": settings.chat_deployment,
-        "messages": [{"role": "user", "content": "Reply with the single word: pong"}],
-    }
-    if settings.chat_temperature is not None:
-        chat_kwargs["temperature"] = settings.chat_temperature
-    chat_response = client.chat.completions.create(**chat_kwargs)
+    chat_response = client.chat.completions.create(
+        model=settings.chat_deployment,
+        messages=[{"role": "user", "content": "Reply with the single word: pong"}],
+        temperature=settings.chat_temperature if settings.chat_temperature is not None else omit,
+    )
     reply = chat_response.choices[0].message.content
     print(f"Reply: {reply!r}")
     assert reply, "expected a non-empty chat reply"

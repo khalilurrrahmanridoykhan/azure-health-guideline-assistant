@@ -4,8 +4,6 @@ unit tests with a fake model - no Azure access, no cost. The local
 Postgres is real (it's free and already running for Phase 2/3 dev work).
 """
 
-import datetime
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -13,7 +11,7 @@ from backend.app.config import get_settings
 from backend.app.db import connect_with_vector
 from backend.app.limits import PerIpRateLimiter
 from backend.app.main import app, get_answer_model, get_openai_client
-from backend.app.schemas import ModelAnswer, ModelClaim
+from backend.app.schemas import ModelAnswer
 
 
 class _FakeEmbeddingData:

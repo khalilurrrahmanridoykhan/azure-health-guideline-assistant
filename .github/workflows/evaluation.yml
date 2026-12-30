@@ -1,0 +1,71 @@
+name: Evaluation
+
+# Manual only (build brief section 12) - this spends real Azure OpenAI
+# tokens, so nothing ever triggers it but a person clicking "Run
+# workflow". It is never run on a push or a schedule.
+#
+# One-time setup before the first run (see infra/README.md):
+#   1. python -m backend.scripts.grant_app_role --app-identity-name health-assistant-github-deploy
+#   2. A Postgres firewall rule letting GitHub's runners through, opened
+#      only around a run - see the note in infra/README.md. This is the
+#      one deliberate trade-off against the "Azure services only"
+#      firewall rule Terraform creates for the app itself.
+#
+# Results are uploaded as a workflow artifact, not committed - the
+# owner reviews them (build brief section 10) and commits the saved
+# run themselves, the same way Phase 5's first run was committed.
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Only run the first N questions (blank = all 50)"
+        required: false
+        type: string
+      fake_model:
+        description: "Smoke-test the harness with no chat cost"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_HOST: ${{ vars.DATABASE_HOST }}
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: health_assistant
+      DATABASE_USER: health-assistant-github-deploy
+      AZURE_OPENAI_BASE_URL: ${{ vars.AZURE_OPENAI_BASE_URL }}
+      AZURE_TOKEN_SCOPE: https://ai.azure.com/.default
+      CHAT_DEPLOYMENT: gpt-4.1-mini
+      EMBEDDING_DEPLOYMENT: text-embedding-3-small
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - run: pip install -e ".[dev]"
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Run the evaluation
+        run: |
+          args=""
+          if [ -n "${{ inputs.limit }}" ]; then args="$args --limit ${{ inputs.limit }}"; fi
+          if [ "${{ inputs.fake_model }}" = "true" ]; then args="$args --fake-model"; fi
+          python -m eval.run_eval $args
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: evaluation-results
+          path: eval/results/*.json

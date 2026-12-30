@@ -22,7 +22,30 @@ dependencies = [
 dev = [
     "pytest==9.2.0",
     "httpx==0.29.0",
+    "ruff==0.17.8",
+    "mypy==2.5.0",
 ]
 
 [tool.setuptools.packages.find]
 include = ["backend*"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Long verbatim quotes justifying ground-truth corrections (eval/corrections.py)
+# and Alembic's own generated migration code (not hand-maintained for style).
+"eval/corrections.py" = ["E501"]
+"backend/migrations/versions/*" = ["UP035", "UP007", "E501"]
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+ignore_missing_imports = true
+check_untyped_defs = true
+explicit_package_bases = true
+mypy_path = "."

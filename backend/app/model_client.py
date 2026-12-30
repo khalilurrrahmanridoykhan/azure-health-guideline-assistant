@@ -1,4 +1,4 @@
-from openai import OpenAI
+from openai import OpenAI, omit
 
 from backend.app.answer import MAX_ANSWER_TOKENS, MODEL_MAX_RETRIES, MODEL_TIMEOUT_SECONDS
 from backend.app.config import Settings
@@ -26,11 +26,9 @@ class OpenAIAnswerModel:
             ],
             response_format=ModelAnswer,
             max_tokens=MAX_ANSWER_TOKENS,
-            **(
-                {"temperature": self._settings.chat_temperature}
-                if self._settings.chat_temperature is not None
-                else {}
-            ),
+            temperature=self._settings.chat_temperature
+            if self._settings.chat_temperature is not None
+            else omit,
         )
         message = completion.choices[0].message
         if message.parsed is None:

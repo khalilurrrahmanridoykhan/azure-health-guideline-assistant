@@ -17,12 +17,12 @@ import json
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from openai import OpenAI
 
-from backend.app.answer import answer_question, build_user_message
+from backend.app.answer import answer_question
 from backend.app.azure_client import build_openai_client
 from backend.app.config import Settings, get_settings
 from backend.app.db import connect_with_vector
@@ -81,7 +81,9 @@ def judge_answer(
     )
     parsed = completion.choices[0].message.parsed
     if parsed is None:
-        return JudgeVerdict(all_points_present=False, contains_wrong_claim=True, notes="judge call failed to parse")
+        return JudgeVerdict(
+            all_points_present=False, contains_wrong_claim=True, notes="judge call failed to parse"
+        )
     return parsed
 
 
@@ -224,7 +226,7 @@ def main() -> None:
     conn.close()
 
     run_record = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "git_commit": git_commit(),
         "chat_model": settings.chat_deployment,
         "embedding_model": settings.embedding_deployment,

@@ -14,7 +14,9 @@ class PerIpRateLimiter:
     the daily limit needs to survive that (see daily_usage in the DB).
     """
 
-    def __init__(self, max_requests: int = PER_IP_MAX_REQUESTS, window_seconds: float = PER_IP_WINDOW_SECONDS):
+    def __init__(
+        self, max_requests: int = PER_IP_MAX_REQUESTS, window_seconds: float = PER_IP_WINDOW_SECONDS
+    ):
         self.max_requests = max_requests
         self.window_seconds = window_seconds
         self._hits: dict[str, list[float]] = defaultdict(list)

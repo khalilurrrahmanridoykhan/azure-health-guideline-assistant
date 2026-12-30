@@ -1,7 +1,9 @@
 from collections.abc import Generator
+from pathlib import Path
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.staticfiles import StaticFiles
 from openai import OpenAI
 
 from backend.app.answer import AnswerModel, answer_question
@@ -14,7 +16,14 @@ from backend.app.evaluation import load_latest_evaluation
 from backend.app.limits import PerIpRateLimiter, check_and_increment_daily_usage
 from backend.app.model_client import OpenAIAnswerModel
 from backend.app.retrieval import retrieve_top_chunks
-from backend.app.schemas import AskRequest, AskResponse, DocumentMapResponse, MetaResponse
+from backend.app.schemas import (
+    AskRequest,
+    AskResponse,
+    DocumentMapResponse,
+    GroupSummarySchema,
+    MetaResponse,
+    PageSummarySchema,
+)
 
 app = FastAPI(title="Health Guideline Assistant API")
 app.state.rate_limiter = PerIpRateLimiter()
@@ -91,23 +100,23 @@ def document_map(conn: psycopg.Connection = Depends(get_db_connection)) -> Docum
         total_pages=result.total_pages,
         total_chunks=result.total_chunks,
         pages=[
-            {
-                "pdf_page": p.pdf_page,
-                "printed_page": p.printed_page,
-                "chunk_count": p.chunk_count,
-                "group": p.group,
-            }
+            PageSummarySchema(
+                pdf_page=p.pdf_page,
+                printed_page=p.printed_page,
+                chunk_count=p.chunk_count,
+                group=p.group,
+            )
             for p in result.pages
         ],
         groups=[
-            {
-                "group": g.group,
-                "label": g.label,
-                "chunk_count": g.chunk_count,
-                "page_count": g.page_count,
-                "first_page": g.first_page,
-                "last_page": g.last_page,
-            }
+            GroupSummarySchema(
+                group=g.group,
+                label=g.label,
+                chunk_count=g.chunk_count,
+                page_count=g.page_count,
+                first_page=g.first_page,
+                last_page=g.last_page,
+            )
             for g in result.groups
         ],
     )
@@ -135,3 +144,11 @@ def ask(
     retrieved = retrieve_top_chunks(conn, query_embedding, body.question)
     status, claims = answer_question(model, body.question, retrieved)
     return AskResponse(status=status, claims=claims)
+
+
+# The frontend's static export, copied into the image alongside the backend
+# (see Dockerfile). Mounted last so it never shadows an /api/* route above;
+# absent in local dev/tests, where only the API is run.
+_FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend" / "out"
+if _FRONTEND_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=_FRONTEND_DIR, html=True), name="frontend")

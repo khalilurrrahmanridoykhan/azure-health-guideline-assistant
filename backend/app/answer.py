@@ -1,4 +1,4 @@
-from typing import Protocol
+from typing import Literal, Protocol
 
 from backend.app.schemas import ModelAnswer, RetrievedChunk, VerifiedClaim
 
@@ -78,7 +78,7 @@ def verify_claims(
 
 
 def answer_question(model: AnswerModel, question: str, retrieved: list[RetrievedChunk]) -> tuple[
-    str, list[VerifiedClaim]
+    Literal["answered", "not_found"], list[VerifiedClaim]
 ]:
     """Returns (status, verified_claims). status is "not_found" whenever no
     claim survives verification, regardless of what the model claimed.

@@ -1,24 +1,33 @@
 import psycopg
+from azure.identity import DefaultAzureCredential
 from pgvector.psycopg import register_vector
 
 from backend.app.config import Settings
 
+# Scope for an Entra ID token used as the password for Azure Database for
+# PostgreSQL Flexible Server's AAD auth - see build brief section 11
+# (Entra-only login, no stored password).
+POSTGRES_AAD_SCOPE = "https://ossrdbms-aad.database.windows.net/.default"
+
 
 def connection_string(settings: Settings) -> str:
-    """Local dev only: user/password auth against the docker-compose Postgres.
+    """Local dev: the docker-compose Postgres's throwaway password.
 
-    Azure uses Entra-only login with a managed identity; that connection path
-    is added when the app is deployed (later phase), not for local ingestion.
+    Azure: no password is configured, so a fresh Entra ID token stands in
+    for one instead, via the app's managed identity (DefaultAzureCredential).
+    The database user is the non-admin AAD role created for that identity
+    (see backend/scripts/grant_app_role.py) - never the AAD admin.
     """
-    if not settings.database_password:
-        raise RuntimeError(
-            "DATABASE_PASSWORD is not set. This helper is for local development "
-            "against the docker-compose Postgres only."
-        )
+    if settings.database_password:
+        password = settings.database_password
+        sslmode = "prefer"
+    else:
+        password = DefaultAzureCredential().get_token(POSTGRES_AAD_SCOPE).token
+        sslmode = "require"
     return (
         f"host={settings.database_host} port={settings.database_port} "
         f"dbname={settings.database_name} user={settings.database_user} "
-        f"password={settings.database_password}"
+        f"password={password} sslmode={sslmode}"
     )
 
 

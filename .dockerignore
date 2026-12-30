@@ -1,0 +1,12 @@
+**/.venv
+**/node_modules
+**/__pycache__
+**/.next
+**/out
+**/.pytest_cache
+**/.terraform
+*.pyc
+.git
+.env
+docs/*.pdf
+eval/results/*.local.json

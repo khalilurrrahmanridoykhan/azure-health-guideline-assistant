@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars (gitignored - these are account identifiers,
+# not secrets, but still not something to commit) and fill in.
+
+# `az ad signed-in-user show --query "{id:id, upn:userPrincipalName}"`
+owner_object_id      = "00000000-0000-0000-0000-000000000000"
+owner_principal_name = "you@example.com"
+
+github_repository = "your-github-username/your-repo-name"

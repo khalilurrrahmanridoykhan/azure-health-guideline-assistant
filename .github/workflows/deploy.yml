@@ -1,0 +1,101 @@
+name: Deploy
+
+# Build brief section 12 ("Main"): the same checks as a PR, then build
+# the image, tag it with the git commit, push, sign in through OIDC,
+# update the app, call /api/ready. If that fails, return to the
+# previous image. No stored cloud secret anywhere here - OIDC federated
+# login only (infra/identity.tf), and GHCR auth uses the run's own
+# short-lived GITHUB_TOKEN.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+  deploy:
+    needs: checks
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
+
+      # ghcr.io has no Azure AD integration, so Container Apps can only
+      # pull it anonymously - the package must stay public (see
+      # ../decisions.md). Best-effort: GITHUB_TOKEN may not have enough
+      # rights to change package visibility, in which case this is a
+      # no-op and the owner sets it to public once by hand in the
+      # package's GitHub settings.
+      - name: Make the package public
+        run: |
+          gh api --method PUT \
+            "/orgs/${{ github.repository_owner }}/packages/container/${{ github.event.repository.name }}/visibility" \
+            -f visibility=public 2>/dev/null || \
+          gh api --method PATCH \
+            "/user/packages/container/${{ github.event.repository.name }}" \
+            -f visibility=public 2>/dev/null || true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Record the currently-running image (for rollback)
+        id: previous
+        run: |
+          image=$(az containerapp show \
+            --name "${{ vars.CONTAINER_APP_NAME }}" \
+            --resource-group "${{ vars.RESOURCE_GROUP }}" \
+            --query "properties.template.containers[0].image" -o tsv)
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Update the Container App's image
+        run: |
+          az containerapp update \
+            --name "${{ vars.CONTAINER_APP_NAME }}" \
+            --resource-group "${{ vars.RESOURCE_GROUP }}" \
+            --image "${{ env.IMAGE }}:sha-${{ github.sha }}"
+
+      - name: Check /api/ready
+        run: |
+          url=$(az containerapp show \
+            --name "${{ vars.CONTAINER_APP_NAME }}" \
+            --resource-group "${{ vars.RESOURCE_GROUP }}" \
+            --query "properties.configuration.ingress.fqdn" -o tsv)
+          for attempt in $(seq 1 10); do
+            if curl -sf "https://$url/api/ready"; then
+              exit 0
+            fi
+            sleep 6
+          done
+          exit 1
+
+      - name: Roll back to the previous image on failure
+        if: failure()
+        run: |
+          az containerapp update \
+            --name "${{ vars.CONTAINER_APP_NAME }}" \
+            --resource-group "${{ vars.RESOURCE_GROUP }}" \
+            --image "${{ steps.previous.outputs.image }}"
