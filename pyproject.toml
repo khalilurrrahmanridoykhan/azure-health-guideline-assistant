@@ -1,0 +1,19 @@
+[project]
+name = "health-guideline-assistant"
+version = "0.1.0"
+description = "RAG web app answering questions over the WHO malaria guidelines with cited sources"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "openai==3.76.1",
+    "azure-identity==1.27.1",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["backend*"]
