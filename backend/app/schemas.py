@@ -44,3 +44,26 @@ class VerifiedClaim(BaseModel):
 class AskResponse(BaseModel):
     status: Literal["answered", "not_found"]
     claims: list[VerifiedClaim]
+
+
+class PageSummarySchema(BaseModel):
+    pdf_page: int
+    printed_page: int | None
+    chunk_count: int
+    group: str
+
+
+class GroupSummarySchema(BaseModel):
+    group: str
+    label: str
+    chunk_count: int
+    page_count: int
+    first_page: int
+    last_page: int
+
+
+class DocumentMapResponse(BaseModel):
+    total_pages: int
+    total_chunks: int
+    pages: list[PageSummarySchema]
+    groups: list[GroupSummarySchema]

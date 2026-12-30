@@ -91,6 +91,17 @@ def test_meta_returns_the_ingested_document_and_no_fabricated_score():
     assert body["latest_evaluation"] is None  # no eval run exists yet - never invented
 
 
+def test_document_map_returns_real_page_and_group_data():
+    response = client.get("/api/document-map")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total_pages"] > 0
+    assert body["total_chunks"] > 0
+    assert len(body["pages"]) > 0
+    labels = {g["label"] for g in body["groups"]}
+    assert "Reference tables & detailed guidance" in labels
+
+
 def test_ask_rejects_question_shorter_than_five_characters():
     response = client.post("/api/ask", json={"question": "hi"})
     assert response.status_code == 422

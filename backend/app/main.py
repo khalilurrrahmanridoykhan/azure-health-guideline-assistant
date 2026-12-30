@@ -8,11 +8,12 @@ from backend.app.answer import AnswerModel, answer_question
 from backend.app.azure_client import build_openai_client
 from backend.app.config import Settings, get_settings
 from backend.app.db import connect_with_vector
+from backend.app.document_map import fetch_document_map
 from backend.app.embedding import embed_one
 from backend.app.limits import PerIpRateLimiter, check_and_increment_daily_usage
 from backend.app.model_client import OpenAIAnswerModel
 from backend.app.retrieval import retrieve_top_chunks
-from backend.app.schemas import AskRequest, AskResponse
+from backend.app.schemas import AskRequest, AskResponse, DocumentMapResponse
 
 app = FastAPI(title="Health Guideline Assistant API")
 app.state.rate_limiter = PerIpRateLimiter()
@@ -71,6 +72,37 @@ def meta(conn: psycopg.Connection = Depends(get_db_connection)) -> dict:
         # No evaluation run exists yet (that's Phase 5); never invent a score.
         "latest_evaluation": None,
     }
+
+
+@app.get("/api/document-map", response_model=DocumentMapResponse)
+def document_map(conn: psycopg.Connection = Depends(get_db_connection)) -> DocumentMapResponse:
+    result = fetch_document_map(conn)
+    if result is None:
+        raise HTTPException(status_code=404, detail="No document has been ingested yet.")
+    return DocumentMapResponse(
+        total_pages=result.total_pages,
+        total_chunks=result.total_chunks,
+        pages=[
+            {
+                "pdf_page": p.pdf_page,
+                "printed_page": p.printed_page,
+                "chunk_count": p.chunk_count,
+                "group": p.group,
+            }
+            for p in result.pages
+        ],
+        groups=[
+            {
+                "group": g.group,
+                "label": g.label,
+                "chunk_count": g.chunk_count,
+                "page_count": g.page_count,
+                "first_page": g.first_page,
+                "last_page": g.last_page,
+            }
+            for g in result.groups
+        ],
+    )
 
 
 @app.post("/api/ask", response_model=AskResponse)

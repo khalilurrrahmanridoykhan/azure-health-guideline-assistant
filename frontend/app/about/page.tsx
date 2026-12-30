@@ -1,26 +1,36 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MetaResponse, WHO_SOURCE_URL, fetchMeta } from "@/lib/api";
+import { DocumentMapResponse, MetaResponse, WHO_SOURCE_URL, fetchDocumentMap, fetchMeta } from "@/lib/api";
+
+const GROUP_COLOR: Record<string, string> = {
+  front_matter: "var(--cat-front-matter)",
+  executive_summary: "var(--cat-executive-summary)",
+  prevention: "var(--cat-prevention)",
+  case_management: "var(--cat-case-management)",
+  programme_methods: "var(--cat-programme-methods)",
+  glossary: "var(--cat-glossary)",
+  recommendation_boxes: "var(--cat-recommendation-boxes)",
+  unclassified: "var(--cat-unclassified)",
+};
 
 export default function AboutPage() {
   const [meta, setMeta] = useState<MetaResponse | null>(null);
+  const [map, setMap] = useState<DocumentMapResponse | null>(null);
 
   useEffect(() => {
     fetchMeta().then(setMeta);
+    fetchDocumentMap().then(setMap);
   }, []);
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-4 py-8">
-      <h1 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
+    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-4 py-8 sm:px-6">
+      <h1 className="font-display text-2xl font-medium text-ink italic sm:text-3xl">
         How it works
       </h1>
 
-      <section className="flex flex-col gap-2">
-        <h2 className="text-lg font-medium text-zinc-900 dark:text-zinc-50">
-          Architecture
-        </h2>
-        <p className="text-zinc-700 dark:text-zinc-300">
+      <Section title="Architecture">
+        <p>
           Your question is embedded and matched against passages of the WHO
           guideline using both vector similarity and full-text search. The
           top matches are given to a language model, which must answer using
@@ -29,37 +39,70 @@ export default function AboutPage() {
           you — a claim is only kept if its quote actually appears in that
           passage.
         </p>
-        <p className="text-zinc-700 dark:text-zinc-300">
+        <p>
           Backend: FastAPI + PostgreSQL with pgvector, running on Azure
           Container Apps. Model: Azure AI Foundry. The chat and embedding
           models are configurable and may change over time.
         </p>
-      </section>
+      </Section>
 
-      <section className="flex flex-col gap-2">
-        <h2 className="text-lg font-medium text-zinc-900 dark:text-zinc-50">
-          Evaluation
-        </h2>
-        {meta?.latest_evaluation ? (
-          <p className="text-zinc-700 dark:text-zinc-300">
-            {JSON.stringify(meta.latest_evaluation)}
-          </p>
+      <Section title="What's indexed">
+        <p>
+          The atlas on the home page colours each page by the clearest
+          numbered heading our ingestion found on it. About half the
+          guideline — mostly dense tables and annexes — has no such heading
+          and is shown in neutral grey; it is still fully searchable.
+        </p>
+        {map ? (
+          <ul className="mt-1 flex flex-col gap-2.5 sm:gap-1.5">
+            {map.groups.map((group) => (
+              <li
+                key={group.group}
+                className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:gap-2.5"
+              >
+                <span className="flex items-center gap-2 sm:w-44 sm:shrink-0">
+                  <span
+                    aria-hidden
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ background: GROUP_COLOR[group.group] ?? GROUP_COLOR.unclassified }}
+                  />
+                  <span className="text-ink">{group.label}</span>
+                </span>
+                <span className="flex items-center gap-2">
+                  <span className="h-1.5 w-full min-w-24 overflow-hidden rounded-full bg-surface-muted sm:flex-1">
+                    <span
+                      className="block h-full rounded-full"
+                      style={{
+                        width: `${Math.max(4, (group.chunk_count / map.total_chunks) * 100)}%`,
+                        background: GROUP_COLOR[group.group] ?? GROUP_COLOR.unclassified,
+                      }}
+                    />
+                  </span>
+                  <span className="w-16 shrink-0 text-right text-xs whitespace-nowrap text-ink-faint">
+                    {group.chunk_count} pass.
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
         ) : (
-          <p
-            data-testid="no-evaluation"
-            className="text-zinc-700 dark:text-zinc-300"
-          >
+          <p className="text-ink-faint">Loading…</p>
+        )}
+      </Section>
+
+      <Section title="Evaluation">
+        {meta?.latest_evaluation ? (
+          <p>{JSON.stringify(meta.latest_evaluation)}</p>
+        ) : (
+          <p data-testid="no-evaluation">
             No evaluation run has been recorded yet. Scores will be shown
             here, with their date, once one has.
           </p>
         )}
-      </section>
+      </Section>
 
-      <section className="flex flex-col gap-2">
-        <h2 className="text-lg font-medium text-zinc-900 dark:text-zinc-50">
-          Limitations
-        </h2>
-        <ul className="list-disc space-y-1 pl-5 text-zinc-700 dark:text-zinc-300">
+      <Section title="Limitations">
+        <ul className="list-disc space-y-1 pl-5">
           <li>This is a portfolio demo, not a clinical tool.</li>
           <li>
             It answers only from the WHO guidelines for malaria — it cannot
@@ -68,18 +111,16 @@ export default function AboutPage() {
           </li>
           <li>No user accounts, chat history, or file uploads in this version.</li>
           <li>
-            Retrieval and chunking are automated and may occasionally miss or
-            misplace context, especially in tables.
+            Retrieval, chunking, and the heading detection behind the atlas
+            are automated and may occasionally miss or misplace context,
+            especially in tables.
           </li>
           <li>Responses depend on an AI model and may occasionally be imperfect.</li>
         </ul>
-      </section>
+      </Section>
 
-      <section className="flex flex-col gap-2">
-        <h2 className="text-lg font-medium text-zinc-900 dark:text-zinc-50">
-          Licence
-        </h2>
-        <p className="text-zinc-700 dark:text-zinc-300">
+      <Section title="Licence">
+        <p>
           {meta?.title ?? "WHO Guidelines for Malaria"}
           {meta?.version_date ? ` (${meta.version_date})` : ""} is licensed by
           the World Health Organization under{" "}
@@ -88,14 +129,25 @@ export default function AboutPage() {
             href={WHO_SOURCE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="underline hover:text-zinc-900 dark:hover:text-zinc-100"
+            className="underline decoration-accent decoration-2 underline-offset-2 hover:text-ink"
           >
             the WHO publication page
           </a>{" "}
           for the original. The code for this project has its own, separate
           licence.
         </p>
-      </section>
+      </Section>
     </main>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2.5 rounded-2xl border border-border bg-surface p-5 shadow-card sm:p-6">
+      <h2 className="font-display text-lg font-medium text-ink italic">{title}</h2>
+      <div className="flex flex-col gap-2.5 text-[15px] leading-relaxed text-ink-soft [&_li]:text-ink-soft [&_p]:text-ink-soft">
+        {children}
+      </div>
+    </section>
   );
 }

@@ -19,7 +19,34 @@ export type MetaResponse = {
   latest_evaluation: unknown | null;
 };
 
+export type PageSummary = {
+  pdf_page: number;
+  printed_page: number | null;
+  chunk_count: number;
+  group: string;
+};
+
+export type GroupSummary = {
+  group: string;
+  label: string;
+  chunk_count: number;
+  page_count: number;
+  first_page: number;
+  last_page: number;
+};
+
+export type DocumentMapResponse = {
+  total_pages: number;
+  total_chunks: number;
+  pages: PageSummary[];
+  groups: GroupSummary[];
+};
+
 export const WHO_SOURCE_URL = "https://who.int/publications/i/item/guidelines-for-malaria";
+
+// Empty in production (same-origin, static export). Only set during local
+// `next dev` against a backend running on another port.
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "";
 
 export class LimitReachedError extends Error {}
 export class AskError extends Error {}
@@ -27,7 +54,7 @@ export class AskError extends Error {}
 export async function askQuestion(question: string): Promise<AskResponse> {
   let response: Response;
   try {
-    response = await fetch("/api/ask", {
+    response = await fetch(`${API_BASE}/api/ask`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question }),
@@ -47,9 +74,19 @@ export async function askQuestion(question: string): Promise<AskResponse> {
 
 export async function fetchMeta(): Promise<MetaResponse | null> {
   try {
-    const response = await fetch("/api/meta");
+    const response = await fetch(`${API_BASE}/api/meta`);
     if (!response.ok) return null;
     return (await response.json()) as MetaResponse;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchDocumentMap(): Promise<DocumentMapResponse | null> {
+  try {
+    const response = await fetch(`${API_BASE}/api/document-map`);
+    if (!response.ok) return null;
+    return (await response.json()) as DocumentMapResponse;
   } catch {
     return null;
   }

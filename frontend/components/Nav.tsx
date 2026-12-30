@@ -2,21 +2,29 @@ import Link from "next/link";
 
 export default function Nav() {
   return (
-    <header className="w-full border-b border-zinc-200 dark:border-zinc-800">
-      <nav className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
-        <Link href="/" className="font-semibold text-zinc-900 dark:text-zinc-50">
-          Health Guideline Assistant
+    <header className="w-full bg-brand text-brand-ink">
+      <nav className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+        <Link href="/" className="flex items-center gap-2.5">
+          <span
+            aria-hidden
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-white/10 font-display text-sm italic"
+          >
+            M
+          </span>
+          <span className="font-display text-lg leading-none font-medium tracking-tight">
+            Health Guideline Assistant
+          </span>
         </Link>
-        <div className="flex gap-4 text-sm">
+        <div className="flex gap-1 text-sm">
           <Link
             href="/"
-            className="text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-50"
+            className="rounded-full px-3 py-1.5 text-white/80 transition hover:bg-white/10 hover:text-white"
           >
-            Ask
+            Atlas
           </Link>
           <Link
             href="/about/"
-            className="text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-50"
+            className="rounded-full px-3 py-1.5 text-white/80 transition hover:bg-white/10 hover:text-white"
           >
             How it works
           </Link>

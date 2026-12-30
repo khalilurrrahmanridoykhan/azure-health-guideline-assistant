@@ -1,17 +1,24 @@
 import { test, expect, Page } from "@playwright/test";
+import { mockDocumentMap } from "./fixtures";
 
 const QUESTION = "What is the dose of artemether-lumefantrine for a 10 kg child?";
 
 async function fillAndSubmit(page: Page, question: string) {
   await page.getByLabel("Your question").fill(question);
-  await page.getByRole("button", { name: "Ask" }).click();
+  await page.getByRole("button", { name: "Send" }).click();
 }
 
-test.describe("Ask page", () => {
-  test("idle state shows the form and disclaimer, nothing answered yet", async ({ page }) => {
+test.beforeEach(async ({ page }) => {
+  await mockDocumentMap(page);
+});
+
+test.describe("Atlas page", () => {
+  test("idle state shows the map, the chat and the disclaimer, nothing answered yet", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Ask about the WHO guidelines for malaria" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "The WHO malaria guideline, mapped." })).toBeVisible();
     await expect(page.getByRole("note")).toContainText("Not medical advice");
+    await expect(page.getByTestId("atlas-panel").locator('[data-testid="atlas-page-mark"]')).toHaveCount(12);
+    await expect(page.getByTestId("atlas-legend")).toContainText("Prevention");
     for (const testid of [
       "state-loading",
       "state-waking-up",
@@ -22,6 +29,22 @@ test.describe("Ask page", () => {
     ]) {
       await expect(page.getByTestId(testid)).toHaveCount(0);
     }
+  });
+
+  test("hovering a page mark shows its tooltip", async ({ page }) => {
+    await page.goto("/");
+    await page.locator('[data-testid="atlas-page-mark"][data-page="6"]').hover();
+    await expect(page.getByTestId("atlas-tooltip")).toContainText("Page 6");
+    await expect(page.getByTestId("atlas-tooltip")).toContainText("5 indexed passages");
+  });
+
+  test("clicking a legend item dims pages outside that group", async ({ page }) => {
+    await page.goto("/");
+    await page.getByTestId("atlas-legend").getByRole("button", { name: /Prevention/ }).click();
+    const preventionMark = page.locator('[data-testid="atlas-page-mark"][data-page="1"]');
+    const caseMark = page.locator('[data-testid="atlas-page-mark"][data-page="5"]');
+    await expect(preventionMark.locator("line")).toHaveAttribute("opacity", "0.88");
+    await expect(caseMark.locator("line")).toHaveAttribute("opacity", "0.16");
   });
 
   test("loading state appears right after submit", async ({ page }) => {
@@ -45,7 +68,7 @@ test.describe("Ask page", () => {
     await expect(page.getByTestId("state-waking-up")).toBeVisible({ timeout: 10000 });
   });
 
-  test("answered state renders source cards with citations", async ({ page }) => {
+  test("answered state renders citations and highlights the cited page on the map", async ({ page }) => {
     await page.route("**/api/ask", async (route) => {
       await route.fulfill({
         json: {
@@ -55,8 +78,8 @@ test.describe("Ask page", () => {
               text: "For a child weighing 10 kg, the dose is 20 mg artemether + 120 mg lumefantrine per dose.",
               chunk_id: 3302,
               quote: "5 to < 15 20 + 120",
-              pdf_page: 176,
-              printed_page: 148,
+              pdf_page: 6,
+              printed_page: 6,
               section_path: "Annex 7: Dosing tables",
             },
           ],
@@ -69,7 +92,10 @@ test.describe("Ask page", () => {
     await expect(answered).toBeVisible();
     await expect(answered).toContainText("20 mg artemether");
     await expect(answered).toContainText("5 to < 15 20 + 120");
-    await expect(answered).toContainText("148");
+    await expect(page.locator('[data-testid="atlas-page-mark"][data-page="6"]')).toHaveAttribute(
+      "data-highlighted",
+      "true",
+    );
   });
 
   test("not_found state shown when the guideline has no answer", async ({ page }) => {
@@ -116,7 +142,7 @@ test.describe("Ask page", () => {
     });
     await page.goto("/");
     await page.getByLabel("Your question").fill("hi");
-    await expect(page.getByRole("button", { name: "Ask" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
     expect(called).toBe(false);
   });
 

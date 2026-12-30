@@ -1,26 +1,79 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
+
+  /* backdrop vs. card surface: a warm paper plane behind bright white cards */
+  --page: #faf5ea;
+  --page-grid: #f0e6d2;
+  --surface: #ffffff;
+  --surface-muted: #fbf8f1;
+
+  --ink: #1c1712;
+  --ink-soft: #6b6153;
+  --ink-faint: #998d7a;
+  --border: rgba(28, 23, 18, 0.12);
+  --border-soft: rgba(28, 23, 18, 0.07);
+
+  /* chrome / brand - deliberately outside the data palette below */
+  --brand: #1f3a4d;
+  --brand-ink: #f6efe1;
+  --accent: #c6552d;
+  --accent-soft: #f7e3d6;
+  --gold: #b9872a;
+
+  /* status */
+  --status-error: #a4333a;
+  --status-error-bg: #fbe9e7;
+  --status-limit: #96610f;
+  --status-limit-bg: #faeecf;
+  --status-neutral-bg: #f1ece1;
+
+  /* document-map categorical palette (validated: scripts/validate_palette.js) */
+  --cat-front-matter: #257de0;
+  --cat-executive-summary: #f47230;
+  --cat-prevention: #00b894;
+  --cat-case-management: #f2a600;
+  --cat-programme-methods: #ee7fac;
+  --cat-glossary: #008a17;
+  --cat-recommendation-boxes: #6a4ce2;
+  --cat-unclassified: #c9c0ad;
+
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-faint: var(--ink-faint);
+  --color-border: var(--border);
+  --color-brand: var(--brand);
+  --color-brand-ink: var(--brand-ink);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-gold: var(--gold);
+  --font-sans: var(--font-inter);
+  --font-display: var(--font-fraunces);
+  --shadow-card: 0 1px 2px rgba(28, 23, 18, 0.04), 0 8px 24px -12px rgba(28, 23, 18, 0.18);
+  --shadow-pop: 0 2px 6px rgba(28, 23, 18, 0.06), 0 16px 40px -16px rgba(28, 23, 18, 0.28);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  background-image:
+    radial-gradient(circle at 1px 1px, var(--page-grid) 1px, transparent 0);
+  background-size: 22px 22px;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.font-display {
+  font-family: var(--font-display), ui-serif, serif;
 }
