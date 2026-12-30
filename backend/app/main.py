@@ -10,10 +10,11 @@ from backend.app.config import Settings, get_settings
 from backend.app.db import connect_with_vector
 from backend.app.document_map import fetch_document_map
 from backend.app.embedding import embed_one
+from backend.app.evaluation import load_latest_evaluation
 from backend.app.limits import PerIpRateLimiter, check_and_increment_daily_usage
 from backend.app.model_client import OpenAIAnswerModel
 from backend.app.retrieval import retrieve_top_chunks
-from backend.app.schemas import AskRequest, AskResponse, DocumentMapResponse
+from backend.app.schemas import AskRequest, AskResponse, DocumentMapResponse, MetaResponse
 
 app = FastAPI(title="Health Guideline Assistant API")
 app.state.rate_limiter = PerIpRateLimiter()
@@ -55,22 +56,29 @@ def ready(conn: psycopg.Connection = Depends(get_db_connection)) -> dict:
     return {"status": "ready"}
 
 
-@app.get("/api/meta")
+@app.get("/api/meta", response_model=MetaResponse)
 def meta(conn: psycopg.Connection = Depends(get_db_connection)) -> dict:
     with conn.cursor() as cur:
         cur.execute(
             "SELECT title, version_date, licence FROM documents ORDER BY ingested_at DESC LIMIT 1"
         )
         row = cur.fetchone()
+    # Reports exactly what the latest saved eval run file contains, or None
+    # if no run has been saved yet - never computed or invented here.
+    latest_evaluation = load_latest_evaluation()
     if row is None:
-        return {"title": None, "version_date": None, "licence": None, "latest_evaluation": None}
+        return {
+            "title": None,
+            "version_date": None,
+            "licence": None,
+            "latest_evaluation": latest_evaluation,
+        }
     title, version_date, licence = row
     return {
         "title": title,
         "version_date": version_date.isoformat(),
         "licence": licence,
-        # No evaluation run exists yet (that's Phase 5); never invent a score.
-        "latest_evaluation": None,
+        "latest_evaluation": latest_evaluation,
     }
 
 

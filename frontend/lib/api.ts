@@ -12,11 +12,34 @@ export type AskResponse = {
   claims: Claim[];
 };
 
+export type Measure = {
+  value: number | null;
+  target: number;
+  n: number;
+};
+
+export type MeasureSet = {
+  retrieval_hit_at_8: Measure;
+  citation_accuracy: Measure;
+  answer_correctness: Measure;
+  refusal_accuracy: Measure;
+};
+
+export type EvaluationSummary = {
+  date: string;
+  git_commit: string;
+  chat_model: string;
+  embedding_model: string;
+  num_questions: number;
+  measures: { overall: MeasureSet; tune: MeasureSet; report: MeasureSet };
+  failures: string[];
+};
+
 export type MetaResponse = {
   title: string | null;
   version_date: string | null;
   licence: string | null;
-  latest_evaluation: unknown | null;
+  latest_evaluation: EvaluationSummary | null;
 };
 
 export type PageSummary = {

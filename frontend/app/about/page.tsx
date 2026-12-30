@@ -1,7 +1,70 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { DocumentMapResponse, MetaResponse, WHO_SOURCE_URL, fetchDocumentMap, fetchMeta } from "@/lib/api";
+import {
+  DocumentMapResponse,
+  EvaluationSummary,
+  Measure,
+  MetaResponse,
+  WHO_SOURCE_URL,
+  fetchDocumentMap,
+  fetchMeta,
+} from "@/lib/api";
+
+const MEASURE_LABELS: Record<keyof EvaluationSummary["measures"]["report"], string> = {
+  retrieval_hit_at_8: "Retrieval hit@8",
+  citation_accuracy: "Citation accuracy",
+  answer_correctness: "Answer correctness",
+  refusal_accuracy: "Refusal accuracy",
+};
+
+function formatPercent(value: number | null): string {
+  return value === null ? "—" : `${Math.round(value * 1000) / 10}%`;
+}
+
+function EvaluationSummaryView({ evaluation }: { evaluation: EvaluationSummary }) {
+  const date = new Date(evaluation.date);
+  const formattedDate = Number.isNaN(date.getTime())
+    ? evaluation.date
+    : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  const report = evaluation.measures.report;
+
+  return (
+    <div data-testid="evaluation-summary" className="flex flex-col gap-3">
+      <p>
+        Measured on the 25 held-out &ldquo;report&rdquo; questions (separate
+        from the 25 used to tune the ground truth — build brief section 10),
+        run on {formattedDate} against commit{" "}
+        <code className="rounded bg-surface-muted px-1 py-0.5 text-xs">
+          {evaluation.git_commit.slice(0, 8)}
+        </code>
+        .
+      </p>
+      <ul className="flex flex-col gap-2">
+        {(Object.keys(MEASURE_LABELS) as Array<keyof typeof MEASURE_LABELS>).map((key) => {
+          const measure: Measure = report[key];
+          const met = measure.value !== null && measure.value >= measure.target;
+          return (
+            <li key={key} className="flex items-center justify-between gap-3 text-sm">
+              <span className="text-ink">{MEASURE_LABELS[key]}</span>
+              <span className="flex items-center gap-2 text-ink-faint">
+                <span className="font-medium text-ink">{formatPercent(measure.value)}</span>
+                <span>
+                  (target {formatPercent(measure.target)}, n={measure.n}
+                  {measure.value !== null ? `, ${met ? "meets" : "below"} target` : ""})
+                </span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-xs text-ink-faint">
+        {evaluation.failures.length} of {evaluation.num_questions} questions were flagged for
+        owner review in this run. Targets are goals, not claims.
+      </p>
+    </div>
+  );
+}
 
 const GROUP_COLOR: Record<string, string> = {
   front_matter: "var(--cat-front-matter)",
@@ -92,7 +155,7 @@ export default function AboutPage() {
 
       <Section title="Evaluation">
         {meta?.latest_evaluation ? (
-          <p>{JSON.stringify(meta.latest_evaluation)}</p>
+          <EvaluationSummaryView evaluation={meta.latest_evaluation} />
         ) : (
           <p data-testid="no-evaluation">
             No evaluation run has been recorded yet. Scores will be shown

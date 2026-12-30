@@ -54,4 +54,43 @@ test.describe("About page", () => {
     await page.goto("/about/");
     await expect(page.getByTestId("no-evaluation")).toBeVisible();
   });
+
+  test("renders a saved evaluation run's real measures, date and commit", async ({ page }) => {
+    await mockDocumentMap(page);
+    const measure = { value: 1.0, target: 0.9, n: 35 };
+    const belowTarget = { value: 0.5882, target: 0.85, n: 17 };
+    const measureSet = {
+      retrieval_hit_at_8: measure,
+      citation_accuracy: measure,
+      answer_correctness: belowTarget,
+      refusal_accuracy: measure,
+    };
+    await page.route("**/api/meta", async (route) => {
+      await route.fulfill({
+        json: {
+          title: "WHO Guidelines for Malaria",
+          version_date: "2026-09-10",
+          licence: "CC BY-NC-SA 3.0 IGO",
+          latest_evaluation: {
+            date: "2026-12-30T17:34:18.971035+00:00",
+            git_commit: "4f210ffabcdef1234567890",
+            chat_model: "gpt-4.1-mini",
+            embedding_model: "text-embedding-3-small",
+            num_questions: 50,
+            measures: { overall: measureSet, tune: measureSet, report: measureSet },
+            failures: ["q33", "q01", "q05"],
+          },
+        },
+      });
+    });
+    await page.goto("/about/");
+    const evalSection = page.getByTestId("evaluation-summary");
+    await expect(evalSection).toBeVisible();
+    await expect(page.getByTestId("no-evaluation")).toHaveCount(0);
+    await expect(evalSection).toContainText("4f210ff");
+    await expect(evalSection).toContainText("Retrieval hit@8");
+    await expect(evalSection).toContainText("100%");
+    await expect(evalSection).toContainText("58.8%");
+    await expect(evalSection).toContainText("3 of 50");
+  });
 });

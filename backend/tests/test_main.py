@@ -83,12 +83,37 @@ def test_ready_reports_db_reachable():
     assert response.json() == {"status": "ready"}
 
 
-def test_meta_returns_the_ingested_document_and_no_fabricated_score():
+def test_meta_returns_none_latest_evaluation_when_no_run_is_saved(monkeypatch):
+    monkeypatch.setattr("backend.app.main.load_latest_evaluation", lambda: None)
     response = client.get("/api/meta")
     assert response.status_code == 200
     body = response.json()
     assert body["title"]
-    assert body["latest_evaluation"] is None  # no eval run exists yet - never invented
+    assert body["latest_evaluation"] is None
+
+
+def test_meta_faithfully_reports_a_saved_eval_run(monkeypatch):
+    measure = {"value": 1.0, "target": 0.9, "n": 35}
+    measure_set = {
+        "retrieval_hit_at_8": measure,
+        "citation_accuracy": measure,
+        "answer_correctness": measure,
+        "refusal_accuracy": measure,
+    }
+    saved_run = {
+        "date": "2026-12-30T17:34:18.971035+00:00",
+        "git_commit": "abc123",
+        "chat_model": "gpt-4.1-mini",
+        "embedding_model": "text-embedding-3-small",
+        "num_questions": 50,
+        "measures": {"overall": measure_set, "tune": measure_set, "report": measure_set},
+        "failures": ["q33"],
+    }
+    monkeypatch.setattr("backend.app.main.load_latest_evaluation", lambda: saved_run)
+    response = client.get("/api/meta")
+    assert response.status_code == 200
+    # the endpoint must pass the saved run through as-is, never recompute or invent it
+    assert response.json()["latest_evaluation"] == saved_run
 
 
 def test_document_map_returns_real_page_and_group_data():

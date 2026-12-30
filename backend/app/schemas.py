@@ -67,3 +67,33 @@ class DocumentMapResponse(BaseModel):
     total_chunks: int
     pages: list[PageSummarySchema]
     groups: list[GroupSummarySchema]
+
+
+class MeasureSchema(BaseModel):
+    value: float | None
+    target: float
+    n: int
+
+
+class MeasureSetSchema(BaseModel):
+    retrieval_hit_at_8: MeasureSchema
+    citation_accuracy: MeasureSchema
+    answer_correctness: MeasureSchema
+    refusal_accuracy: MeasureSchema
+
+
+class EvaluationSummarySchema(BaseModel):
+    date: str
+    git_commit: str
+    chat_model: str
+    embedding_model: str
+    num_questions: int
+    measures: dict[str, MeasureSetSchema]  # keyed "overall" / "tune" / "report"
+    failures: list[str]
+
+
+class MetaResponse(BaseModel):
+    title: str | None
+    version_date: str | None
+    licence: str | None
+    latest_evaluation: EvaluationSummarySchema | None
