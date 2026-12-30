@@ -1,0 +1,48 @@
+# --- WHO source material (never commit; see build brief, rule 6) ---
+*.pdf
+/data/
+/backend/ingest/raw/
+**/extracted_text/
+
+# --- Secrets / environment ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# --- Node / Next.js ---
+node_modules/
+.next/
+out/
+dist/
+build/
+.turbo/
+
+# --- Terraform ---
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+crash.*.log
+
+# --- Evaluation results (local scratch only; reviewed runs are committed explicitly) ---
+/eval/results/*.local.json
+
+# --- OS / editor ---
+.DS_Store
+.vscode/
+.idea/
+*.swp
