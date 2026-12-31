@@ -5,6 +5,7 @@ resource "azurerm_container_app_environment" "main" {
   location                   = var.location
   resource_group_name        = data.azurerm_resource_group.existing.name
   log_analytics_workspace_id = azurerm_log_analytics_workspace.main.id
+  logs_destination           = "log-analytics"
 }
 
 resource "azurerm_container_app" "app" {

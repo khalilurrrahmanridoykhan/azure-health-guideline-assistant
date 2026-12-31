@@ -21,6 +21,13 @@ resource "azurerm_postgresql_flexible_server" "main" {
     password_auth_enabled         = false
     tenant_id                     = data.azurerm_client_config.current.tenant_id
   }
+
+  lifecycle {
+    # No zone is requested above, so Azure auto-assigns one on create and
+    # then reports it back on every refresh - without this, Terraform
+    # reads that as drift and tries to update it back to null every plan.
+    ignore_changes = [zone]
+  }
 }
 
 # The database the app actually connects to (DATABASE_NAME in
@@ -44,6 +51,15 @@ resource "azurerm_postgresql_flexible_server_active_directory_administrator" "ow
   object_id           = var.owner_object_id
   principal_name      = var.owner_principal_name
   principal_type      = "User"
+
+  lifecycle {
+    # Azure Postgres silently truncates a long AAD UPN (identifier-length
+    # limit) and reports the truncated form back on every refresh. The
+    # actual admin grant is keyed by object_id/tenant_id, not this string,
+    # so without this, Terraform sees permanent drift and wants to destroy
+    # and recreate the admin (to the same truncated result) on every plan.
+    ignore_changes = [principal_name]
+  }
 }
 
 # Allow the VECTOR extension so a later migration can `CREATE EXTENSION
