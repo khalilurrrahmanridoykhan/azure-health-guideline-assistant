@@ -14,6 +14,11 @@ from backend.app.main import app, get_answer_model, get_openai_client
 from backend.app.retrieval import retrieve_top_chunks
 from backend.app.schemas import ModelAnswer, ModelClaim
 
+# Non-zero: pgvector's cosine `<=>` operator is undefined for a zero-norm
+# vector and silently drops that row from ORDER BY results, which would
+# make retrieve_top_chunks() return nothing for every question.
+DUMMY_EMBEDDING = [0.1] * 1536
+
 
 class _FakeEmbeddingData:
     def __init__(self, embedding: list[float]):
@@ -22,7 +27,7 @@ class _FakeEmbeddingData:
 
 class _FakeEmbeddingResponse:
     def __init__(self, n: int):
-        self.data = [_FakeEmbeddingData([0.0] * 1536) for _ in range(n)]
+        self.data = [_FakeEmbeddingData(DUMMY_EMBEDDING) for _ in range(n)]
 
 
 class _FakeEmbeddings:
@@ -157,7 +162,7 @@ def test_ask_returns_unverified_with_the_real_page_when_a_claim_fails_verificati
     conn = connect_with_vector(get_settings())
     # The same dummy embedding FakeOpenAIClient hands back, so this is
     # exactly what the endpoint itself will retrieve for this question.
-    retrieved = retrieve_top_chunks(conn, [0.0] * 1536, question)
+    retrieved = retrieve_top_chunks(conn, DUMMY_EMBEDDING, question)
     conn.close()
     assert retrieved
     target = retrieved[0]

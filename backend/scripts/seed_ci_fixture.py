@@ -43,7 +43,10 @@ def main() -> int:
             assert row is not None
             (document_id,) = row
 
-            zero_vector = [0.0] * 1536
+            # Non-zero: pgvector's cosine `<=>` operator is undefined for a
+            # zero-norm vector and silently drops that row from ORDER BY
+            # results, which would make every retrieval query return nothing.
+            dummy_vector = [0.1] * 1536
             for index, (pdf_page, printed_page, section_path, content) in enumerate(FIXTURE_CHUNKS):
                 cur.execute(
                     """
@@ -52,7 +55,7 @@ def main() -> int:
                          content, token_count, embedding)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     """,
-                    (document_id, pdf_page, printed_page, index, section_path, content, 12, zero_vector),
+                    (document_id, pdf_page, printed_page, index, section_path, content, 12, dummy_vector),
                 )
     conn.close()
     print(f"Seeded document_id={document_id} with {len(FIXTURE_CHUNKS)} chunks.")
