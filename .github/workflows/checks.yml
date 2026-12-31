@@ -48,7 +48,7 @@ jobs:
       - run: pip install -e ".[dev]"
 
       - name: Run migrations
-        run: cd backend && alembic upgrade head
+        run: alembic -c backend/alembic.ini upgrade head
 
       - name: Seed a synthetic fixture (never the real WHO text)
         run: python -m backend.scripts.seed_ci_fixture

@@ -93,7 +93,7 @@ def run(questions: list[dict], model, client: OpenAI, settings: Settings, conn, 
         t0 = time.monotonic()
         embedding = embed_one(client, settings.embedding_deployment, q["question"])
         retrieved = retrieve_top_chunks(conn, embedding, q["question"])
-        status, claims = answer_question(model, q["question"], retrieved)
+        status, claims, _dropped = answer_question(model, q["question"], retrieved)
         retrieved_pages = [c.pdf_page for c in retrieved]
         claim_dicts = [
             {

@@ -6,3 +6,9 @@ owner_object_id      = "00000000-0000-0000-0000-000000000000"
 owner_principal_name = "you@example.com"
 
 github_repository = "your-github-username/your-repo-name"
+
+# Only set this if you already granted yourself "Cognitive Services
+# OpenAI User" on the Foundry account by hand (outside Terraform) -
+# otherwise leave it unset and Terraform creates the assignment itself.
+# See infra/README.md for how to find the ID with `az role assignment list`.
+# owner_openai_role_assignment_id = "/subscriptions/.../roleAssignments/..."

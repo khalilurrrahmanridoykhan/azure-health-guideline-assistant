@@ -9,9 +9,14 @@ infra/postgres.tf -> azurerm_postgresql_flexible_server_active_directory_adminis
 This script connects as the signed-in owner (who is that AAD admin, via
 `az login`) and creates a non-admin role for the app's managed identity,
 using `pgaadauth_create_principal` - a function built into Flexible
-Server for exactly this, not a regular extension. It then grants that
-role only what the app needs: read/write on the existing tables, nothing
-administrative.
+Server for exactly this, not a regular extension. Per Microsoft's own
+docs, that function must be called while connected to the server's
+built-in `postgres` database, not the application database - so this
+script connects there first, then reconnects to --dbname to run the
+GRANTs. It then grants that role only what the app actually uses:
+read-only on `documents`/`chunks`, and read/write (never delete) on
+`daily_usage` - nothing administrative, and nothing on tables the app
+never touches.
 
 Run once per environment, after Terraform has created the server and the
 app's user-assigned identity, and after Alembic migrations have created
@@ -20,10 +25,12 @@ the tables:
     python -m backend.scripts.grant_app_role \\
         --host health-assistant-pg.postgres.database.azure.com \\
         --dbname health_assistant \\
-        --app-identity-name health-assistant-app
+        --app-identity-name health-assistant-app \\
+        --admin-user you@example.com
 
-Re-running is safe: `pgaadauth_create_principal` and the GRANTs are
-idempotent.
+Re-running is safe: this script checks `pg_roles` before calling
+`pgaadauth_create_principal` (which errors on an existing role, unlike a
+plain `GRANT`), and the GRANTs themselves are idempotent.
 """
 
 import argparse
@@ -31,8 +38,16 @@ import argparse
 import psycopg
 from azure.identity import DefaultAzureCredential
 from psycopg import sql
+from psycopg.conninfo import make_conninfo
 
 from backend.app.db import POSTGRES_AAD_SCOPE
+
+
+def _admin_conninfo(host: str, port: int, dbname: str, admin_user: str) -> str:
+    token = DefaultAzureCredential().get_token(POSTGRES_AAD_SCOPE).token
+    return make_conninfo(
+        host=host, port=port, dbname=dbname, user=admin_user, password=token, sslmode="require"
+    )
 
 
 def main() -> int:
@@ -48,42 +63,40 @@ def main() -> int:
         help="the app's user-assigned managed identity's name (infra/identity.tf) - "
         "becomes the Postgres role name",
     )
-    args = parser.parse_args()
-
-    token = DefaultAzureCredential().get_token(POSTGRES_AAD_SCOPE).token
-    admin_conn_string = (
-        f"host={args.host} port={args.port} dbname={args.dbname} "
-        f"password={token} sslmode=require"
+    parser.add_argument(
+        "--admin-user",
+        required=True,
+        help="the Entra UPN of the signed-in AAD administrator (matches "
+        "owner_principal_name in infra/terraform.tfvars) - libpq has no "
+        "way to infer this on its own, it does not default to the OS user",
     )
-    # libpq takes the connecting AAD principal's name from the OS user by
-    # default; az login's signed-in user already matches the AAD admin
-    # Terraform configured, so no explicit user= is needed here.
+    args = parser.parse_args()
+    role = sql.Identifier(args.app_identity_name)
 
-    print(f"Connecting to {args.host}/{args.dbname} as the AAD admin...")
-    with psycopg.connect(admin_conn_string, autocommit=True) as conn, conn.cursor() as cur:
-        cur.execute(
-            "SELECT * FROM pgaadauth_create_principal(%s, false, false)",
-            (args.app_identity_name,),
-        )
-        role = sql.Identifier(args.app_identity_name)
+    # pgaadauth_create_principal is only callable while connected to the
+    # built-in "postgres" database, not the application database.
+    admin_root_conninfo = _admin_conninfo(args.host, args.port, "postgres", args.admin_user)
+    print(f"Connecting to {args.host}/postgres as {args.admin_user}...")
+    with psycopg.connect(admin_root_conninfo, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (args.app_identity_name,))
+        if cur.fetchone():
+            print(f"Role {args.app_identity_name!r} already exists - not re-creating it.")
+        else:
+            cur.execute(
+                "SELECT * FROM pgaadauth_create_principal(%s, false, false)",
+                (args.app_identity_name,),
+            )
+            print(f"Created role {args.app_identity_name!r}.")
+
+    # The GRANTs themselves target the application database.
+    admin_conninfo = _admin_conninfo(args.host, args.port, args.dbname, args.admin_user)
+    print(f"Connecting to {args.host}/{args.dbname} as {args.admin_user}...")
+    with psycopg.connect(admin_conninfo, autocommit=True) as conn, conn.cursor() as cur:
         dbname = sql.Identifier(args.dbname)
         cur.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(dbname, role))
         cur.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(role))
-        cur.execute(
-            sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}").format(role)
-        )
-        cur.execute(sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(role))
-        cur.execute(
-            sql.SQL(
-                "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
-                "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {}"
-            ).format(role)
-        )
-        cur.execute(
-            sql.SQL(
-                "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO {}"
-            ).format(role)
-        )
+        cur.execute(sql.SQL("GRANT SELECT ON documents, chunks TO {}").format(role))
+        cur.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE ON daily_usage TO {}").format(role))
 
     print(f"Granted non-admin access on {args.dbname} to role {args.app_identity_name!r}.")
     return 0

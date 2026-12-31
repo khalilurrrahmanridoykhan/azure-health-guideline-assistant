@@ -74,7 +74,7 @@ docker compose up -d                       # Postgres + pgvector on :15432
 cp .env.example .env                       # fill in AZURE_OPENAI_BASE_URL etc.
 az login                                   # no API keys anywhere
 pip install -e ".[dev]"
-cd backend && alembic upgrade head && cd ..
+alembic -c backend/alembic.ini upgrade head
 python -m backend.ingest --pdf /path/to/who-malaria-guideline.pdf   # never commit this PDF
 uvicorn backend.app.main:app --reload --port 8000
 ```

@@ -20,6 +20,20 @@ resource "azurerm_role_assignment" "owner_openai_user" {
   principal_id         = var.owner_object_id
 }
 
+# If the owner already created the assignment above by hand (as this one
+# was, on 30 December), Azure's role-assignment API rejects a second one
+# at the same scope+role+principal even with a new GUID - so without this,
+# apply fails with "already exists". Importing it here makes apply safe
+# either way: no-op if owner_openai_role_assignment_id is unset (nothing
+# to import), a one-time import of the existing assignment if it is set.
+# The ID itself is a variable, never hardcoded, so it never enters the
+# public repository - see variables.tf.
+import {
+  for_each = var.owner_openai_role_assignment_id != "" ? toset([var.owner_openai_role_assignment_id]) : toset([])
+  to       = azurerm_role_assignment.owner_openai_user
+  id       = each.value
+}
+
 # A separate identity for GitHub Actions, trusted only for this
 # repository's main branch (OIDC federated credential - no stored cloud
 # secret in GitHub; build brief section 11/12).
@@ -42,6 +56,17 @@ resource "azurerm_federated_identity_credential" "github_main" {
 resource "azurerm_role_assignment" "github_deploy_container_app" {
   scope                = azurerm_container_app.app.id
   role_definition_name = "Container Apps Contributor"
+  principal_id         = azurerm_user_assigned_identity.github_deploy.principal_id
+}
+
+# `az containerapp update` re-submits the whole resource, including its
+# attached identity block - Azure re-checks identity-assignment rights on
+# every such update, not just on creation. "Container Apps Contributor"
+# alone doesn't grant that; without this, the deploy workflow's image
+# update can fail once the app has a user-assigned identity attached.
+resource "azurerm_role_assignment" "github_deploy_app_identity_operator" {
+  scope                = azurerm_user_assigned_identity.app.id
+  role_definition_name = "Managed Identity Operator"
   principal_id         = azurerm_user_assigned_identity.github_deploy.principal_id
 }
 

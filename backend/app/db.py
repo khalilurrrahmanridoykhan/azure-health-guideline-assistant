@@ -1,6 +1,7 @@
 import psycopg
 from azure.identity import DefaultAzureCredential
 from pgvector.psycopg import register_vector
+from psycopg.conninfo import make_conninfo
 
 from backend.app.config import Settings
 
@@ -24,10 +25,17 @@ def connection_string(settings: Settings) -> str:
     else:
         password = DefaultAzureCredential().get_token(POSTGRES_AAD_SCOPE).token
         sslmode = "require"
-    return (
-        f"host={settings.database_host} port={settings.database_port} "
-        f"dbname={settings.database_name} user={settings.database_user} "
-        f"password={password} sslmode={sslmode}"
+    # make_conninfo (not an f-string): the connecting user can be an Entra
+    # UPN containing "#" or "@" (e.g. the AAD admin, when Alembic runs as
+    # the owner rather than the app's own identity) - those would corrupt
+    # a hand-built "key=value" string.
+    return make_conninfo(
+        host=settings.database_host,
+        port=settings.database_port,
+        dbname=settings.database_name,
+        user=settings.database_user,
+        password=password,
+        sslmode=sslmode,
     )
 
 

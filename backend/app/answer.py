@@ -78,16 +78,20 @@ def verify_claims(
 
 
 def answer_question(model: AnswerModel, question: str, retrieved: list[RetrievedChunk]) -> tuple[
-    Literal["answered", "not_found"], list[VerifiedClaim]
+    Literal["answered", "not_found"], list[VerifiedClaim], int
 ]:
-    """Returns (status, verified_claims). status is "not_found" whenever no
-    claim survives verification, regardless of what the model claimed.
+    """Returns (status, verified_claims, dropped_claim_count). status is
+    "not_found" whenever no claim survives verification, regardless of
+    what the model claimed. dropped_claim_count is how many of the
+    model's own claims verify_claims rejected - never the claim text
+    itself, just a count, so it's safe to record as a metric.
     """
     if not retrieved:
-        return "not_found", []
+        return "not_found", [], 0
 
     model_answer = model.ask(SYSTEM_PROMPT, build_user_message(question, retrieved))
     verified = verify_claims(model_answer, retrieved)
+    dropped = len(model_answer.claims) - len(verified)
     if not verified:
-        return "not_found", []
-    return "answered", verified
+        return "not_found", [], dropped
+    return "answered", verified, dropped

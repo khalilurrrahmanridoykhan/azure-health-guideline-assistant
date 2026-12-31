@@ -1,3 +1,4 @@
+import time
 from collections.abc import Generator
 from pathlib import Path
 
@@ -6,6 +7,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from openai import OpenAI
 
+from backend.app import telemetry
 from backend.app.answer import AnswerModel, answer_question
 from backend.app.azure_client import build_openai_client
 from backend.app.config import Settings, get_settings
@@ -27,6 +29,7 @@ from backend.app.schemas import (
 
 app = FastAPI(title="Health Guideline Assistant API")
 app.state.rate_limiter = PerIpRateLimiter()
+telemetry.configure(get_settings())
 
 
 def get_db_connection(
@@ -51,6 +54,22 @@ def get_answer_model(
 
 def get_rate_limiter(request: Request) -> PerIpRateLimiter:
     return request.app.state.rate_limiter
+
+
+def client_ip(request: Request) -> str:
+    """The rate limiter's key for this request.
+
+    Behind Azure Container Apps' ingress, `request.client.host` is always
+    the ingress proxy's own internal address - every visitor would share
+    one rate limit. The ingress appends the real client address as the
+    *last* entry of `X-Forwarded-For`; anything earlier in that list can
+    be whatever the visitor's own request claimed, so only the last entry
+    is trusted - never the whole header blindly.
+    """
+    forwarded_for = request.headers.get("x-forwarded-for")
+    if forwarded_for:
+        return forwarded_for.split(",")[-1].strip()
+    return request.client.host if request.client else "unknown"
 
 
 @app.get("/api/health")
@@ -132,17 +151,22 @@ def ask(
     conn: psycopg.Connection = Depends(get_db_connection),
     rate_limiter: PerIpRateLimiter = Depends(get_rate_limiter),
 ) -> AskResponse:
-    client_ip = request.client.host if request.client else "unknown"
-
-    if not rate_limiter.allow(client_ip):
+    start = time.monotonic()
+    if not rate_limiter.allow(client_ip(request)):
         raise HTTPException(status_code=429, detail="Too many requests, try again shortly.")
 
     if not check_and_increment_daily_usage(conn, settings.daily_question_limit):
         raise HTTPException(status_code=429, detail="Daily question limit reached.")
 
-    query_embedding = embed_one(client, settings.embedding_deployment, body.question)
-    retrieved = retrieve_top_chunks(conn, query_embedding, body.question)
-    status, claims = answer_question(model, body.question, retrieved)
+    try:
+        query_embedding = embed_one(client, settings.embedding_deployment, body.question)
+        retrieved = retrieve_top_chunks(conn, query_embedding, body.question)
+        status, claims, dropped = answer_question(model, body.question, retrieved)
+    except Exception:
+        telemetry.record_error()
+        raise
+
+    telemetry.record_ask(status, (time.monotonic() - start) * 1000, dropped)
     return AskResponse(status=status, claims=claims)
 
 

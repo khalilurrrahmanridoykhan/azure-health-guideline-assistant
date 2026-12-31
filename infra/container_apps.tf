@@ -71,6 +71,12 @@ resource "azurerm_container_app" "app" {
         name  = "AZURE_CLIENT_ID"
         value = azurerm_user_assigned_identity.app.client_id
       }
+      env {
+        # Turns on backend/app/telemetry.py - never set locally or in CI,
+        # where it's a no-op (build brief section 13).
+        name  = "APPLICATIONINSIGHTS_CONNECTION_STRING"
+        value = azurerm_application_insights.main.connection_string
+      }
     }
   }
 

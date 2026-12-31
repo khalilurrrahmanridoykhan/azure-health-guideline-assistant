@@ -150,6 +150,38 @@ def test_ask_per_ip_limit_returns_429_on_the_11th_request():
     assert eleventh.status_code == 429
 
 
+def test_ask_rate_limit_key_trusts_only_the_last_x_forwarded_for_hop():
+    """Behind Container Apps' ingress, X-Forwarded-For's last entry is the
+    one the proxy itself appended - trustworthy. Anything earlier is
+    whatever the visitor's own request claimed, so a client can't dodge
+    its own limit by varying a forged leftmost entry while its real
+    (trusted, last) address stays the same.
+    """
+    for i in range(10):
+        response = client.post(
+            "/api/ask",
+            json={"question": "What is the treatment?"},
+            headers={"X-Forwarded-For": f"9.9.9.{i}, 203.0.113.7"},
+        )
+        assert response.status_code == 200
+
+    eleventh = client.post(
+        "/api/ask",
+        json={"question": "What is the treatment?"},
+        headers={"X-Forwarded-For": "9.9.9.254, 203.0.113.7"},
+    )
+    assert eleventh.status_code == 429
+
+    # A different real (trusted, last-hop) client is unaffected, even
+    # with a forged leftmost entry that happens to match the blocked one.
+    other_client = client.post(
+        "/api/ask",
+        json={"question": "What is the treatment?"},
+        headers={"X-Forwarded-For": "9.9.9.1, 198.51.100.3"},
+    )
+    assert other_client.status_code == 200
+
+
 def test_ask_daily_limit_returns_429_once_the_cap_is_reached(monkeypatch):
     from backend.app import config
 

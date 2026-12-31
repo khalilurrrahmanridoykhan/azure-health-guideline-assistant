@@ -1,11 +1,18 @@
 name: Deploy
 
 # Build brief section 12 ("Main"): the same checks as a PR, then build
-# the image, tag it with the git commit, push, sign in through OIDC,
-# update the app, call /api/ready. If that fails, return to the
-# previous image. No stored cloud secret anywhere here - OIDC federated
-# login only (infra/identity.tf), and GHCR auth uses the run's own
-# short-lived GITHUB_TOKEN.
+# the image, tag it with the git commit, and push it. If Azure resources
+# already exist (the repo variables below are set), also sign in through
+# OIDC, update the app, and call /api/ready - rolling back on failure.
+# No stored cloud secret anywhere here - OIDC federated login only
+# (infra/identity.tf), and GHCR auth uses the run's own short-lived
+# GITHUB_TOKEN.
+#
+# Split into two jobs on purpose: before the first `terraform apply`,
+# AZURE_CLIENT_ID and friends don't exist yet, but the owner still needs
+# a real, pushed image tag to pass as -var="app_image=...". The build job
+# always runs and always produces that tag; the deploy job only runs once
+# there's an app to update.
 on:
   push:
     branches: [main]
@@ -19,9 +26,11 @@ jobs:
   checks:
     uses: ./.github/workflows/checks.yml
 
-  deploy:
+  build:
     needs: checks
     runs-on: ubuntu-latest
+    outputs:
+      image: ghcr.io/${{ github.repository }}:sha-${{ github.sha }}
     env:
       IMAGE: ghcr.io/${{ github.repository }}
     steps:
@@ -44,7 +53,9 @@ jobs:
       # ../decisions.md). Best-effort: GITHUB_TOKEN may not have enough
       # rights to change package visibility, in which case this is a
       # no-op and the owner sets it to public once by hand in the
-      # package's GitHub settings.
+      # package's GitHub settings, then confirms it with an anonymous
+      # `docker manifest inspect ghcr.io/<owner>/<repo>:sha-<sha>` before
+      # the first `terraform apply`.
       - name: Make the package public
         run: |
           gh api --method PUT \
@@ -56,6 +67,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  deploy:
+    needs: build
+    if: vars.AZURE_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    steps:
       - uses: azure/login@v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -72,11 +88,12 @@ jobs:
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
       - name: Update the Container App's image
+        id: update
         run: |
           az containerapp update \
             --name "${{ vars.CONTAINER_APP_NAME }}" \
             --resource-group "${{ vars.RESOURCE_GROUP }}" \
-            --image "${{ env.IMAGE }}:sha-${{ github.sha }}"
+            --image "${{ needs.build.outputs.image }}"
 
       - name: Check /api/ready
         run: |
@@ -92,8 +109,12 @@ jobs:
           done
           exit 1
 
+      # Only roll back if a previous image was actually recorded - if
+      # that step itself failed, steps.previous.outputs.image is empty,
+      # and setting the image to "" would be worse than leaving the
+      # (possibly broken) update in place for the owner to look at.
       - name: Roll back to the previous image on failure
-        if: failure()
+        if: failure() && steps.previous.outcome == 'success'
         run: |
           az containerapp update \
             --name "${{ vars.CONTAINER_APP_NAME }}" \

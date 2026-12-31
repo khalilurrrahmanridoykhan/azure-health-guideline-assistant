@@ -38,9 +38,14 @@ variable "github_repository" {
 }
 
 variable "app_image" {
-  description = "The container image to deploy, e.g. ghcr.io/owner/repo:sha-xxxxxxx. A placeholder on first apply; Terraform then ignores changes to it (GitHub Actions updates it instead - build brief section 11)."
+  description = "The container image to deploy, e.g. ghcr.io/owner/repo:sha-xxxxxxx. No default: that tag has to actually exist and be pullable (public GHCR package) before the first apply, so the owner must pass a real one with -var. Terraform ignores changes to it after that - GitHub Actions updates it instead (build brief section 11)."
   type        = string
-  default     = "ghcr.io/khalilurrrahmanridoykhan/azure-health-guideline-assistant:initial"
+}
+
+variable "owner_openai_role_assignment_id" {
+  description = "Full resource ID of the 'Cognitive Services OpenAI User' role assignment the owner already created by hand on the Foundry account, from `az role assignment list`. Leave blank on a subscription where it doesn't exist yet; set it (in terraform.tfvars, never committed) to let Terraform import and manage the existing assignment instead of failing with 'already exists'."
+  type        = string
+  default     = ""
 }
 
 variable "log_analytics_daily_quota_gb" {

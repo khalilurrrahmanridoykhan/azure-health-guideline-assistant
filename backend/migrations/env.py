@@ -1,9 +1,10 @@
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import create_engine, pool
 
 from backend.app.config import get_settings
+from backend.app.db import connect
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -18,34 +19,16 @@ if config.config_file_name is not None:
 # metadata to autogenerate against.
 target_metadata = None
 
-_settings = get_settings()
-config.set_main_option(
-    "sqlalchemy.url",
-    f"postgresql+psycopg://{_settings.database_user}:{_settings.database_password}"
-    f"@{_settings.database_host}:{_settings.database_port}/{_settings.database_name}",
-)
-
-# other values from the config, defined by the needs of env.py,
-# can be acquired:
-# my_important_option = config.get_main_option("my_important_option")
-# ... etc.
+# Offline mode (`alembic upgrade head --sql`, emitting literal SQL without
+# connecting) isn't used anywhere in this project - only the dialect name
+# matters here, not real credentials.
+_OFFLINE_URL = "postgresql+psycopg://"
 
 
 def run_migrations_offline() -> None:
-    """Run migrations in 'offline' mode.
-
-    This configures the context with just a URL
-    and not an Engine, though an Engine is acceptable
-    here as well.  By skipping the Engine creation
-    we don't even need a DBAPI to be available.
-
-    Calls to context.execute() here emit the given string to the
-    script output.
-
-    """
-    url = config.get_main_option("sqlalchemy.url")
+    """Run migrations in 'offline' mode: emit SQL, never connect."""
     context.configure(
-        url=url,
+        url=_OFFLINE_URL,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -56,22 +39,22 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    """Run migrations in 'online' mode.
-
-    In this scenario we need to create an Engine
-    and associate a connection with the context.
-
+    """Run migrations with the exact same connection logic the app itself
+    uses (backend/app/db.py), instead of a URL Alembic builds on its own.
+    That's deliberate: this app's connection isn't just a URL. Locally
+    it's a password; against Azure it's a short-lived Entra ID token
+    fetched at connect time, and the username can contain characters
+    (`#`, `@`) that would corrupt a hand-built URL string. `creator`
+    hands SQLAlchemy a DBAPI connection it didn't build itself - a
+    documented way to use SQLAlchemy's own connection/transaction
+    handling (which Alembic needs) without going through a URL at all.
     """
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
+    settings = get_settings()
+    engine = create_engine(
+        "postgresql+psycopg://", creator=lambda: connect(settings), poolclass=pool.NullPool
     )
-
-    with connectable.connect() as connection:
-        context.configure(
-            connection=connection, target_metadata=target_metadata
-        )
+    with engine.connect() as connection:
+        context.configure(connection=connection, target_metadata=target_metadata)
 
         with context.begin_transaction():
             context.run_migrations()

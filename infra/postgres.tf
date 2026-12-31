@@ -23,6 +23,17 @@ resource "azurerm_postgresql_flexible_server" "main" {
   }
 }
 
+# The database the app actually connects to (DATABASE_NAME in
+# container_apps.tf / grant_app_role.py's --dbname default). The server
+# only auto-creates its own "postgres" database - this one needs its own
+# resource.
+resource "azurerm_postgresql_flexible_server_database" "health_assistant" {
+  name      = "health_assistant"
+  server_id = azurerm_postgresql_flexible_server.main.id
+  charset   = "UTF8"
+  collation = "en_US.utf8"
+}
+
 # The owner is the AAD administrator; the app connects as a separate,
 # non-admin role created by backend/scripts/grant_app_role.py after apply
 # (Terraform has no resource for creating that role inside the database).
