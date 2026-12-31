@@ -28,26 +28,41 @@ function EvaluationSummaryView({ evaluation }: { evaluation: EvaluationSummary }
     ? evaluation.date
     : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
   const report = evaluation.measures.report;
+  const firstRunReport = evaluation.first_run_measures?.report ?? null;
 
   return (
     <div data-testid="evaluation-summary" className="flex flex-col gap-3">
       <p>
         Measured on the 25 held-out &ldquo;report&rdquo; questions (separate
-        from the 25 used to tune the ground truth — build brief section 10),
-        run on {formattedDate} against commit{" "}
+        from the 25 used to tune the ground truth), run on {formattedDate}{" "}
+        against commit{" "}
         <code className="rounded bg-surface-muted px-1 py-0.5 text-xs">
           {evaluation.git_commit.slice(0, 8)}
         </code>
         .
       </p>
+      {firstRunReport && (
+        <p className="text-xs text-ink-faint" data-testid="evaluation-correction-note">
+          The first run scored retrieval and citations lower before an audit
+          found the guideline repeats many recommendations across pages and
+          broadened the expected pages to include those real, correctly-cited
+          alternates — both runs are shown below.
+        </p>
+      )}
       <ul className="flex flex-col gap-2">
         {(Object.keys(MEASURE_LABELS) as Array<keyof typeof MEASURE_LABELS>).map((key) => {
           const measure: Measure = report[key];
+          const firstRunMeasure: Measure | null = firstRunReport ? firstRunReport[key] : null;
           const met = measure.value !== null && measure.value >= measure.target;
           return (
             <li key={key} className="flex items-center justify-between gap-3 text-sm">
               <span className="text-ink">{MEASURE_LABELS[key]}</span>
               <span className="flex items-center gap-2 text-ink-faint">
+                {firstRunMeasure && firstRunMeasure.value !== measure.value && (
+                  <span className="text-ink-faint line-through decoration-ink-faint/60">
+                    {formatPercent(firstRunMeasure.value)}
+                  </span>
+                )}
                 <span className="font-medium text-ink">{formatPercent(measure.value)}</span>
                 <span>
                   (target {formatPercent(measure.target)}, n={measure.n}
@@ -142,7 +157,7 @@ export default function AboutPage() {
                     />
                   </span>
                   <span className="w-16 shrink-0 text-right text-xs whitespace-nowrap text-ink-faint">
-                    {group.chunk_count} pass.
+                    {group.chunk_count} passages
                   </span>
                 </span>
               </li>

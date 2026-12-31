@@ -8,8 +8,9 @@ export type Claim = {
 };
 
 export type AskResponse = {
-  status: "answered" | "not_found";
+  status: "answered" | "not_found" | "personal_advice" | "unverified";
   claims: Claim[];
+  unverified_pages: number[];
 };
 
 export type Measure = {
@@ -33,6 +34,7 @@ export type EvaluationSummary = {
   num_questions: number;
   measures: { overall: MeasureSet; tune: MeasureSet; report: MeasureSet };
   failures: string[];
+  first_run_measures: { overall: MeasureSet; tune: MeasureSet; report: MeasureSet } | null;
 };
 
 export type MetaResponse = {

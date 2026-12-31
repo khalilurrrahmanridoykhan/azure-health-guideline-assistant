@@ -155,4 +155,141 @@ test.describe("Atlas page", () => {
       .click();
     await expect(page.getByTestId("state-not-found")).toBeVisible();
   });
+
+  test("Enter submits the question", async ({ page }) => {
+    await page.route("**/api/ask", async (route) => {
+      await route.fulfill({ json: { status: "not_found", claims: [] } });
+    });
+    await page.goto("/");
+    await page.getByLabel("Your question").fill(QUESTION);
+    await page.getByLabel("Your question").press("Enter");
+    await expect(page.getByTestId("state-not-found")).toBeVisible();
+  });
+
+  test("Shift+Enter adds a line instead of submitting", async ({ page }) => {
+    let called = false;
+    await page.route("**/api/ask", async (route) => {
+      called = true;
+      await route.fulfill({ json: { status: "not_found", claims: [] } });
+    });
+    await page.goto("/");
+    const textarea = page.getByLabel("Your question");
+    await textarea.fill(QUESTION);
+    await textarea.press("Shift+Enter");
+    await textarea.type("more");
+    await expect(textarea).toHaveValue(`${QUESTION}\nmore`);
+    expect(called).toBe(false);
+  });
+
+  test("Enter during IME composition does not submit", async ({ page }) => {
+    let called = false;
+    await page.route("**/api/ask", async (route) => {
+      called = true;
+      await route.fulfill({ json: { status: "not_found", claims: [] } });
+    });
+    await page.goto("/");
+    const textarea = page.getByLabel("Your question");
+    await textarea.fill(QUESTION);
+    await textarea.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    await expect(textarea).toHaveValue(QUESTION);
+    expect(called).toBe(false);
+  });
+
+  test("answered state dramatically dims uncited pages and labels the cited one", async ({ page }) => {
+    await page.route("**/api/ask", async (route) => {
+      await route.fulfill({
+        json: {
+          status: "answered",
+          claims: [
+            {
+              text: "For a child weighing 10 kg, the dose is 20 mg artemether + 120 mg lumefantrine per dose.",
+              chunk_id: 3302,
+              quote: "5 to < 15 20 + 120",
+              pdf_page: 6,
+              printed_page: 6,
+              section_path: "Annex 7: Dosing tables",
+            },
+          ],
+        },
+      });
+    });
+    await page.goto("/");
+    await fillAndSubmit(page, QUESTION);
+    await expect(page.getByTestId("state-answered")).toBeVisible();
+
+    const citedMark = page.locator('[data-testid="atlas-page-mark"][data-page="6"]');
+    const uncitedMark = page.locator('[data-testid="atlas-page-mark"][data-page="1"]');
+    await expect(citedMark.locator("line")).toHaveAttribute("opacity", "1");
+    await expect(citedMark.locator("line")).toHaveAttribute("stroke-width", "6");
+    await expect(citedMark.locator("text")).toHaveText("6");
+    await expect(uncitedMark.locator("line")).toHaveAttribute("opacity", "0.2");
+  });
+
+  test("clicking a citation focuses its page on the map", async ({ page }) => {
+    await page.route("**/api/ask", async (route) => {
+      await route.fulfill({
+        json: {
+          status: "answered",
+          claims: [
+            {
+              text: "For a child weighing 10 kg, the dose is 20 mg artemether + 120 mg lumefantrine per dose.",
+              chunk_id: 3302,
+              quote: "5 to < 15 20 + 120",
+              pdf_page: 6,
+              printed_page: 6,
+              section_path: "Annex 7: Dosing tables",
+            },
+          ],
+        },
+      });
+    });
+    await page.goto("/");
+    await fillAndSubmit(page, QUESTION);
+    await page.getByRole("button", { name: "p. 6" }).click();
+    await expect(
+      page.locator('[data-testid="atlas-page-mark"][data-page="6"] circle'),
+    ).toBeVisible();
+  });
+
+  test("personal_advice state shows the fixed safety message", async ({ page }) => {
+    await page.route("**/api/ask", async (route) => {
+      await route.fulfill({ json: { status: "personal_advice", claims: [], unverified_pages: [] } });
+    });
+    await page.goto("/");
+    await fillAndSubmit(page, "My child has a fever, what dose should I give them?");
+    const advice = page.getByTestId("state-personal-advice");
+    await expect(advice).toBeVisible();
+    await expect(advice).toContainText("This demo can't give medical advice");
+    await expect(advice).toContainText("see a health worker");
+  });
+
+  test("unverified state links to the pages it couldn't verify, and clicking one focuses it", async ({ page }) => {
+    await page.route("**/api/ask", async (route) => {
+      await route.fulfill({
+        json: { status: "unverified", claims: [], unverified_pages: [6] },
+      });
+    });
+    await page.goto("/");
+    await fillAndSubmit(page, QUESTION);
+    const unverified = page.getByTestId("state-unverified");
+    await expect(unverified).toBeVisible();
+    await expect(unverified).toContainText("couldn't verify an exact quote");
+    await page.getByRole("button", { name: "p. 6" }).click();
+    await expect(
+      page.locator('[data-testid="atlas-page-mark"][data-page="6"] circle'),
+    ).toBeVisible();
+  });
+
+  test("below the lg breakpoint the chat sits above the map; above it, the map sits first", async ({
+    page,
+  }, testInfo) => {
+    await page.goto("/");
+    const atlasBox = await page.getByTestId("atlas-panel").boundingBox();
+    const chatBox = await page.getByLabel("Your question").boundingBox();
+    if (testInfo.project.name === "mobile-380") {
+      expect(chatBox!.y).toBeLessThan(atlasBox!.y);
+    } else {
+      expect(atlasBox!.y).toBeLessThan(chatBox!.y);
+    }
+  });
 });

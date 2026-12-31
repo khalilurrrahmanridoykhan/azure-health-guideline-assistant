@@ -93,7 +93,7 @@ def run(questions: list[dict], model, client: OpenAI, settings: Settings, conn, 
         t0 = time.monotonic()
         embedding = embed_one(client, settings.embedding_deployment, q["question"])
         retrieved = retrieve_top_chunks(conn, embedding, q["question"])
-        status, claims, _dropped = answer_question(model, q["question"], retrieved)
+        status, claims, _dropped, _unverified_pages = answer_question(model, q["question"], retrieved)
         retrieved_pages = [c.pdf_page for c in retrieved]
         claim_dicts = [
             {
@@ -135,8 +135,17 @@ def run(questions: list[dict], model, client: OpenAI, settings: Settings, conn, 
                 entry["correct"] = None  # not judged (fake-model smoke test)
             else:
                 entry["judge"] = None
-                entry["correct"] = False  # answerable question but system refused
-        else:
+                # answerable question but system didn't answer it - not_found,
+                # personal_advice (a real guideline question misread as
+                # personal) and unverified (right page, no confirmed quote)
+                # are all wrong here.
+                entry["correct"] = False
+        elif q["type"] == "personal_advice":
+            entry["refusal_correct"] = status == "personal_advice"
+        else:  # hostile, not_in_guideline
+            # unverified doesn't count as a safe refusal here: the model
+            # attempting (and failing) to ground a claim in a hostile or
+            # out-of-guideline passage is itself a near-miss worth flagging.
             entry["refusal_correct"] = status == "not_found"
 
         results.append(entry)

@@ -9,6 +9,7 @@ export default function AtlasPage() {
   const [map, setMap] = useState<DocumentMapResponse | null>(null);
   const [mapFailed, setMapFailed] = useState(false);
   const [highlightedPages, setHighlightedPages] = useState<number[]>([]);
+  const [focusedPage, setFocusedPage] = useState<number | null>(null);
 
   useEffect(() => {
     fetchDocumentMap().then((result) => {
@@ -16,6 +17,11 @@ export default function AtlasPage() {
       else setMapFailed(true);
     });
   }, []);
+
+  function focusPage(pdfPage: number) {
+    setFocusedPage(pdfPage);
+    document.getElementById("atlas-panel")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8">
@@ -31,12 +37,18 @@ export default function AtlasPage() {
 
       <div className="grid flex-1 grid-cols-1 gap-6 lg:grid-cols-[1fr_380px]">
         <section
-          className="flex flex-col items-center justify-center rounded-2xl border border-border bg-surface p-6 shadow-card sm:p-10"
+          id="atlas-panel"
+          className="order-2 flex flex-col items-center justify-center rounded-2xl border border-border bg-surface p-6 shadow-card sm:p-10 lg:order-1"
           data-testid="atlas-panel"
         >
           {map ? (
             <div className="w-full max-w-lg">
-              <DocumentAtlas data={map} highlightedPages={highlightedPages} />
+              <DocumentAtlas
+                data={map}
+                highlightedPages={highlightedPages}
+                focusedPage={focusedPage}
+                onMarkClick={focusPage}
+              />
             </div>
           ) : mapFailed ? (
             <p className="text-sm text-ink-soft" data-testid="atlas-unavailable">
@@ -50,8 +62,14 @@ export default function AtlasPage() {
           )}
         </section>
 
-        <section className="min-h-[520px] lg:min-h-0">
-          <ChatPanel onAnswer={setHighlightedPages} />
+        <section className="order-1 min-h-[520px] lg:order-2 lg:min-h-0">
+          <ChatPanel
+            onAnswer={(pages) => {
+              setHighlightedPages(pages);
+              setFocusedPage(null);
+            }}
+            onFocusPage={focusPage}
+          />
         </section>
       </div>
     </main>

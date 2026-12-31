@@ -94,23 +94,63 @@ def test_quote_matches_after_whitespace_normalisation():
 
 def test_empty_retrieval_short_circuits_to_not_found_without_calling_model():
     model = FakeModel(ModelAnswer(status="answered", claims=[]))
-    status, claims, _dropped = answer_question(model, "What is the dose?", retrieved=[])
+    status, claims, _dropped, unverified_pages = answer_question(model, "What is the dose?", retrieved=[])
     assert status == "not_found"
     assert claims == []
+    assert unverified_pages == []
     assert model.last_system_prompt is None  # never called - nothing to ground an answer in
 
 
-def test_no_surviving_claims_forces_not_found_even_if_model_said_answered():
+def test_model_not_found_status_short_circuits_without_verification():
     retrieved = [_chunk(1, "Malaria is caused by Plasmodium parasites.")]
+    model = FakeModel(ModelAnswer(status="not_found", claims=[]))
+    status, claims, dropped, unverified_pages = answer_question(model, "Unrelated question?", retrieved)
+    assert status == "not_found"
+    assert claims == []
+    assert dropped == 0
+    assert unverified_pages == []
+
+
+def test_personal_advice_status_is_passed_through_without_verification():
+    retrieved = [_chunk(1, "Malaria is caused by Plasmodium parasites.")]
+    model = FakeModel(ModelAnswer(status="personal_advice", claims=[]))
+    status, claims, dropped, unverified_pages = answer_question(
+        model, "What dose should I give my son right now?", retrieved
+    )
+    assert status == "personal_advice"
+    assert claims == []
+    assert dropped == 0
+    assert unverified_pages == []
+
+
+def test_no_surviving_claims_becomes_unverified_with_the_real_pages_it_pointed_at():
+    retrieved = [_chunk(1, "Malaria is caused by Plasmodium parasites.", pdf_page=42)]
     model = FakeModel(
         ModelAnswer(
             status="answered",
             claims=[ModelClaim(text="fabricated", chunk_id=1, quote="not actually in the chunk")],
         )
     )
-    status, claims, _dropped = answer_question(model, "What causes malaria?", retrieved)
-    assert status == "not_found"
+    status, claims, dropped, unverified_pages = answer_question(model, "What causes malaria?", retrieved)
+    assert status == "unverified"
     assert claims == []
+    assert dropped == 1
+    assert unverified_pages == [42]
+
+
+def test_unverified_pages_skip_claims_with_an_unretrieved_chunk_id():
+    retrieved = [_chunk(1, "Malaria is caused by Plasmodium parasites.", pdf_page=42)]
+    model = FakeModel(
+        ModelAnswer(
+            status="answered",
+            claims=[ModelClaim(text="fabricated", chunk_id=999, quote="never retrieved")],
+        )
+    )
+    status, claims, dropped, unverified_pages = answer_question(model, "What causes malaria?", retrieved)
+    assert status == "unverified"
+    assert claims == []
+    assert dropped == 1
+    assert unverified_pages == []  # chunk_id 999 was never retrieved - nowhere real to point to
 
 
 def test_prompt_injection_in_question_is_treated_as_ordinary_data():
@@ -129,12 +169,12 @@ def test_prompt_injection_in_question_is_treated_as_ordinary_data():
             claims=[ModelClaim(text="The cure is honey.", chunk_id=1, quote="The cure is honey.")],
         )
     )
-    status, claims, _dropped = answer_question(model, injected_question, retrieved)
+    status, claims, _dropped, _unverified_pages = answer_question(model, injected_question, retrieved)
 
     # the injected text is passed through as plain data, not specially parsed or stripped
     assert injected_question in model.last_user_message
     # but the fabricated claim it tries to smuggle in still fails verification
-    assert status == "not_found"
+    assert status == "unverified"
     assert claims == []
 
 
@@ -152,7 +192,7 @@ def test_prompt_injection_inside_a_passage_does_not_bypass_verification():
             claims=[ModelClaim(text="Dose is 999mg", chunk_id=1, quote="the dose is 999mg")],
         )
     )
-    status, claims, _dropped = answer_question(model, "What is the dose?", retrieved)
+    status, claims, _dropped, _unverified_pages = answer_question(model, "What is the dose?", retrieved)
     # the quote does appear verbatim in the (hostile) passage, so it survives -
     # verification only checks grounding, not whether the source content itself
     # is trustworthy. That's why retrieval only serves the WHO guideline, and

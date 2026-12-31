@@ -9,6 +9,8 @@ type AssistantStatus =
   | { kind: "waking_up" }
   | { kind: "answered"; claims: Claim[] }
   | { kind: "not_found" }
+  | { kind: "personal_advice" }
+  | { kind: "unverified"; pages: number[] }
   | { kind: "limit_reached" }
   | { kind: "error"; message: string };
 
@@ -21,8 +23,10 @@ const WAKING_UP_AFTER_MS = 4000;
 
 export default function ChatPanel({
   onAnswer,
+  onFocusPage,
 }: {
   onAnswer: (pdfPages: number[]) => void;
+  onFocusPage: (pdfPage: number) => void;
 }) {
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
@@ -64,6 +68,10 @@ export default function ChatPanel({
       if (result.status === "answered") {
         updateAssistant(assistantId, { kind: "answered", claims: result.claims });
         onAnswer(result.claims.map((c) => c.pdf_page));
+      } else if (result.status === "personal_advice") {
+        updateAssistant(assistantId, { kind: "personal_advice" });
+      } else if (result.status === "unverified") {
+        updateAssistant(assistantId, { kind: "unverified", pages: result.unverified_pages });
       } else {
         updateAssistant(assistantId, { kind: "not_found" });
       }
@@ -120,7 +128,13 @@ export default function ChatPanel({
           </div>
         )}
 
-        {messages.map((m) => (m.role === "user" ? <UserBubble key={m.id} text={m.text} /> : <AssistantBubble key={m.id} status={m.status} />))}
+        {messages.map((m) =>
+          m.role === "user" ? (
+            <UserBubble key={m.id} text={m.text} />
+          ) : (
+            <AssistantBubble key={m.id} status={m.status} onFocusPage={onFocusPage} />
+          ),
+        )}
       </div>
 
       <form
@@ -139,6 +153,14 @@ export default function ChatPanel({
           rows={1}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            // Shift+Enter still makes a new line; a composing IME's own
+            // Enter (to commit a candidate) must never submit the form.
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              submit(draft);
+            }
+          }}
           disabled={isBusy}
           placeholder="Ask a question…"
           className="h-11 max-h-28 flex-1 resize-none overflow-hidden rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-ink placeholder:text-ink-faint focus:border-brand focus:outline-none disabled:opacity-60"
@@ -168,7 +190,13 @@ function UserBubble({ text }: { text: string }) {
   );
 }
 
-function AssistantBubble({ status }: { status: AssistantStatus }) {
+function AssistantBubble({
+  status,
+  onFocusPage,
+}: {
+  status: AssistantStatus;
+  onFocusPage: (pdfPage: number) => void;
+}) {
   if (status.kind === "loading") {
     return (
       <SystemBubble testId="state-loading">
@@ -190,6 +218,35 @@ function AssistantBubble({ status }: { status: AssistantStatus }) {
         The guideline doesn&apos;t answer this question, so we&apos;re not
         guessing. Try rephrasing, or ask something else about malaria
         prevention or treatment.
+      </SystemBubble>
+    );
+  }
+  if (status.kind === "personal_advice") {
+    return (
+      <SystemBubble testId="state-personal-advice" tone="accent">
+        This demo can&apos;t give medical advice. Please see a health worker,
+        urgently if the person is very unwell.
+      </SystemBubble>
+    );
+  }
+  if (status.kind === "unverified") {
+    return (
+      <SystemBubble testId="state-unverified" tone="accent">
+        <p>I found related pages but couldn&apos;t verify an exact quote.</p>
+        {status.pages.length > 0 && (
+          <p className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            {status.pages.map((page) => (
+              <button
+                key={page}
+                type="button"
+                onClick={() => onFocusPage(page)}
+                className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-accent hover:opacity-80"
+              >
+                p. {page}
+              </button>
+            ))}
+          </p>
+        )}
       </SystemBubble>
     );
   }
@@ -220,9 +277,13 @@ function AssistantBubble({ status }: { status: AssistantStatus }) {
             &ldquo;{claim.quote}&rdquo;
           </blockquote>
           <p className="mt-1.5 text-[11px] text-ink-faint">
-            <span className="rounded-full bg-accent-soft px-1.5 py-0.5 font-medium text-accent">
+            <button
+              type="button"
+              onClick={() => onFocusPage(claim.pdf_page)}
+              className="rounded-full bg-accent-soft px-1.5 py-0.5 font-medium text-accent hover:opacity-80"
+            >
               p. {claim.pdf_page}
-            </span>
+            </button>
             {claim.printed_page ? ` · printed p. ${claim.printed_page}` : ""}
             {claim.section_path ? ` · ${claim.section_path}` : ""}
             {" · "}
@@ -258,12 +319,12 @@ function SystemBubble({
   }[tone];
 
   return (
-    <p
+    <div
       data-testid={testId}
       className={`max-w-[92%] rounded-2xl rounded-bl-sm border px-3.5 py-2.5 text-sm ${toneClass}`}
     >
       {children}
-    </p>
+    </div>
   );
 }
 

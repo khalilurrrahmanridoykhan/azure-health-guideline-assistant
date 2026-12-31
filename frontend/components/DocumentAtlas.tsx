@@ -36,9 +36,13 @@ type Hover = { page: PageSummary; left: number; top: number };
 export default function DocumentAtlas({
   data,
   highlightedPages,
+  focusedPage = null,
+  onMarkClick,
 }: {
   data: DocumentMapResponse;
   highlightedPages: number[];
+  focusedPage?: number | null;
+  onMarkClick?: (pdfPage: number) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<Hover | null>(null);
@@ -52,12 +56,18 @@ export default function DocumentAtlas({
 
   const highlightSet = useMemo(() => new Set(highlightedPages), [highlightedPages]);
   const total = data.total_pages || 1;
+  const answerActive = highlightedPages.length > 0;
 
   const marks = useMemo(() => {
     const halfStep = 360 / total / 2;
     const base = data.pages.map((page) => {
       const angle = ((page.pdf_page - 1) / total) * 360;
-      const len = barLength(page.chunk_count);
+      const highlighted = highlightSet.has(page.pdf_page);
+      const isFocused = focusedPage === page.pdf_page;
+      // Cited pages get a clearly longer bar too - "obvious in a 1080p
+      // screen recording" means a glow alone isn't enough. Capped so even
+      // a max-chunk-count page plus its label stays inside the viewBox.
+      const len = barLength(page.chunk_count) + (highlighted ? 18 : 0);
       const outer = polar(INNER_R + len, angle);
       const inner = polar(INNER_R, angle);
       // The hit area is a wedge sized to this page's own angular slot, so
@@ -65,19 +75,24 @@ export default function DocumentAtlas({
       // when hundreds of pages are packed around the ring.
       const wedge = [
         polar(INNER_R - 8, angle - halfStep),
-        polar(INNER_R + MAX_BAR + 12, angle - halfStep),
-        polar(INNER_R + MAX_BAR + 12, angle + halfStep),
+        polar(INNER_R + MAX_BAR + 30, angle - halfStep),
+        polar(INNER_R + MAX_BAR + 30, angle + halfStep),
         polar(INNER_R - 8, angle + halfStep),
       ]
         .map((p) => `${p.x},${p.y}`)
         .join(" ");
-      const dimmed = selectedGroup !== null && page.group !== selectedGroup;
-      const highlighted = highlightSet.has(page.pdf_page);
-      return { page, angle, inner, outer, wedge, dimmed, highlighted };
+      // Once an answer has arrived, dimming is about that answer, not the
+      // legend filter - every uncited page drops to near-invisible so the
+      // cited ones read unmistakably, even in a quick screen recording.
+      const dimmed = answerActive
+        ? !highlighted
+        : selectedGroup !== null && page.group !== selectedGroup;
+      const labelPos = polar(INNER_R + len + 14, angle);
+      return { page, angle, inner, outer, wedge, dimmed, highlighted, isFocused, labelPos };
     });
     // Draw highlighted marks last so their glow sits on top of everything else.
     return [...base.filter((m) => !m.highlighted), ...base.filter((m) => m.highlighted)];
-  }, [data.pages, total, selectedGroup, highlightSet]);
+  }, [data.pages, total, selectedGroup, highlightSet, answerActive, focusedPage]);
 
   return (
     <div className="relative" ref={containerRef}>
@@ -103,8 +118,8 @@ export default function DocumentAtlas({
           strokeDasharray="1 7"
         />
 
-        {marks.map(({ page, inner, outer, wedge, dimmed, highlighted }) => {
-          const color = GROUP_COLOR[page.group] ?? GROUP_COLOR.unclassified;
+        {marks.map(({ page, inner, outer, wedge, dimmed, highlighted, isFocused, labelPos }) => {
+          const color = highlighted ? "var(--accent)" : GROUP_COLOR[page.group] ?? GROUP_COLOR.unclassified;
           return (
             <g
               key={page.pdf_page}
@@ -114,6 +129,7 @@ export default function DocumentAtlas({
               onMouseEnter={(e) => setHover({ page, ...positionFromEvent(e) })}
               onMouseMove={(e) => setHover({ page, ...positionFromEvent(e) })}
               onMouseLeave={() => setHover((h) => (h?.page.pdf_page === page.pdf_page ? null : h))}
+              onClick={() => onMarkClick?.(page.pdf_page)}
               style={{ cursor: "pointer" }}
             >
               <polygon points={wedge} fill="transparent" />
@@ -123,12 +139,39 @@ export default function DocumentAtlas({
                 x2={outer.x}
                 y2={outer.y}
                 stroke={color}
-                strokeWidth={highlighted ? 3.2 : 1.7}
+                strokeWidth={highlighted ? 6 : 1.7}
                 strokeLinecap="round"
-                opacity={dimmed ? 0.16 : highlighted ? 1 : 0.88}
+                opacity={highlighted ? 1 : dimmed ? (answerActive ? 0.2 : 0.16) : 0.88}
                 filter={highlighted ? "url(#atlas-glow)" : undefined}
                 pointerEvents="none"
               />
+              {isFocused && (
+                <circle
+                  cx={outer.x}
+                  cy={outer.y}
+                  r={9}
+                  fill="none"
+                  stroke="var(--accent)"
+                  strokeWidth={2}
+                  className="motion-safe:animate-ping"
+                  pointerEvents="none"
+                />
+              )}
+              {highlighted && (
+                <text
+                  x={labelPos.x}
+                  y={labelPos.y}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  className="font-display"
+                  fill="var(--accent)"
+                  fontSize="13"
+                  fontWeight="600"
+                  pointerEvents="none"
+                >
+                  {page.pdf_page}
+                </text>
+              )}
             </g>
           );
         })}

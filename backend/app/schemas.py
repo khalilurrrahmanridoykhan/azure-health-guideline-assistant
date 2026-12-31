@@ -26,7 +26,7 @@ class ModelClaim(BaseModel):
 class ModelAnswer(BaseModel):
     """The model's full structured response - not yet verified."""
 
-    status: Literal["answered", "not_found"]
+    status: Literal["answered", "not_found", "personal_advice"]
     claims: list[ModelClaim]
 
 
@@ -42,8 +42,13 @@ class VerifiedClaim(BaseModel):
 
 
 class AskResponse(BaseModel):
-    status: Literal["answered", "not_found"]
+    status: Literal["answered", "not_found", "personal_advice", "unverified"]
     claims: list[VerifiedClaim]
+    # Pages that had a claim the model proposed but verify_claims rejected -
+    # only non-empty when status == "unverified". Real retrieved pages, not
+    # a fabricated location: lets the UI point the user at them without
+    # implying the exact quote shown was confirmed.
+    unverified_pages: list[int] = Field(default_factory=list)
 
 
 class PageSummarySchema(BaseModel):
@@ -90,6 +95,9 @@ class EvaluationSummarySchema(BaseModel):
     num_questions: int
     measures: dict[str, MeasureSetSchema]  # keyed "overall" / "tune" / "report"
     failures: list[str]
+    # The same run's measures before a ground-truth correction was applied
+    # (see eval/corrections.py) - None when this run was never corrected.
+    first_run_measures: dict[str, MeasureSetSchema] | None = None
 
 
 class MetaResponse(BaseModel):

@@ -161,13 +161,13 @@ def ask(
     try:
         query_embedding = embed_one(client, settings.embedding_deployment, body.question)
         retrieved = retrieve_top_chunks(conn, query_embedding, body.question)
-        status, claims, dropped = answer_question(model, body.question, retrieved)
+        status, claims, dropped, unverified_pages = answer_question(model, body.question, retrieved)
     except Exception:
         telemetry.record_error()
         raise
 
     telemetry.record_ask(status, (time.monotonic() - start) * 1000, dropped)
-    return AskResponse(status=status, claims=claims)
+    return AskResponse(status=status, claims=claims, unverified_pages=unverified_pages)
 
 
 # The frontend's static export, copied into the image alongside the backend

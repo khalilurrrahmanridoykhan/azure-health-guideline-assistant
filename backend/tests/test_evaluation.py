@@ -52,3 +52,18 @@ def test_never_invents_fields_only_passes_through_the_saved_run(tmp_path):
     result = load_latest_evaluation(tmp_path)
     assert result["failures"] == ["q33", "q01"]
     assert result["num_questions"] == 50
+    assert result["first_run_measures"] is None  # nothing to compare against - no corrected file
+
+
+def test_first_run_measures_carries_the_raw_file_s_measures_alongside_the_corrected_ones(tmp_path):
+    raw_measures = {"overall": {"citation_accuracy": {"value": 0.53, "target": 0.9, "n": 30}}}
+    corrected_measures = {"overall": {"citation_accuracy": {"value": 1.0, "target": 0.9, "n": 30}}}
+    _write_run(tmp_path / "2026-12-30T17-34-18.json", "2026-12-30T17:34:18+00:00", measures=raw_measures)
+    _write_run(
+        tmp_path / "2026-12-30T17-34-18-corrected.json",
+        "2026-12-30T17:34:18+00:00",
+        measures=corrected_measures,
+    )
+    result = load_latest_evaluation(tmp_path)
+    assert result["measures"] == corrected_measures
+    assert result["first_run_measures"] == raw_measures

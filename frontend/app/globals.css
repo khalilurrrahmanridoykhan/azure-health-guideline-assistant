@@ -77,3 +77,9 @@ body {
 .font-display {
   font-family: var(--font-display), ui-serif, serif;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+}

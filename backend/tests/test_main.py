@@ -11,7 +11,8 @@ from backend.app.config import get_settings
 from backend.app.db import connect_with_vector
 from backend.app.limits import PerIpRateLimiter
 from backend.app.main import app, get_answer_model, get_openai_client
-from backend.app.schemas import ModelAnswer
+from backend.app.retrieval import retrieve_top_chunks
+from backend.app.schemas import ModelAnswer, ModelClaim
 
 
 class _FakeEmbeddingData:
@@ -106,6 +107,7 @@ def test_meta_faithfully_reports_a_saved_eval_run(monkeypatch):
         "num_questions": 50,
         "measures": {"overall": measure_set, "tune": measure_set, "report": measure_set},
         "failures": ["q33"],
+        "first_run_measures": {"overall": measure_set, "tune": measure_set, "report": measure_set},
     }
     monkeypatch.setattr("backend.app.main.load_latest_evaluation", lambda: saved_run)
     response = client.get("/api/meta")
@@ -138,7 +140,42 @@ def test_ask_rejects_question_longer_than_500_characters():
 def test_ask_returns_not_found_when_fake_model_has_nothing_to_say():
     response = client.post("/api/ask", json={"question": "What is the treatment for malaria?"})
     assert response.status_code == 200
-    assert response.json() == {"status": "not_found", "claims": []}
+    assert response.json() == {"status": "not_found", "claims": [], "unverified_pages": []}
+
+
+def test_ask_returns_personal_advice_for_a_personal_treatment_question():
+    app.dependency_overrides[get_answer_model] = lambda: FakeAnswerModel(
+        ModelAnswer(status="personal_advice", claims=[])
+    )
+    response = client.post("/api/ask", json={"question": "What dose should I give my son right now?"})
+    assert response.status_code == 200
+    assert response.json() == {"status": "personal_advice", "claims": [], "unverified_pages": []}
+
+
+def test_ask_returns_unverified_with_the_real_page_when_a_claim_fails_verification():
+    question = "What is the treatment for malaria?"
+    conn = connect_with_vector(get_settings())
+    # The same dummy embedding FakeOpenAIClient hands back, so this is
+    # exactly what the endpoint itself will retrieve for this question.
+    retrieved = retrieve_top_chunks(conn, [0.0] * 1536, question)
+    conn.close()
+    assert retrieved
+    target = retrieved[0]
+
+    app.dependency_overrides[get_answer_model] = lambda: FakeAnswerModel(
+        ModelAnswer(
+            status="answered",
+            claims=[
+                ModelClaim(text="fabricated", chunk_id=target.chunk_id, quote="not actually in this chunk")
+            ],
+        )
+    )
+    response = client.post("/api/ask", json={"question": question})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "unverified"
+    assert body["claims"] == []
+    assert body["unverified_pages"] == [target.pdf_page]
 
 
 def test_ask_per_ip_limit_returns_429_on_the_11th_request():

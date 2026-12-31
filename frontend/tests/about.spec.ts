@@ -93,4 +93,46 @@ test.describe("About page", () => {
     await expect(evalSection).toContainText("58.8%");
     await expect(evalSection).toContainText("3 of 50");
   });
+
+  test("shows the first-run score alongside the corrected one, with an explanation", async ({ page }) => {
+    await mockDocumentMap(page);
+    const corrected = {
+      retrieval_hit_at_8: { value: 1.0, target: 0.9, n: 17 },
+      citation_accuracy: { value: 1.0, target: 0.85, n: 17 },
+      answer_correctness: { value: 0.5882, target: 0.8, n: 17 },
+      refusal_accuracy: { value: 1.0, target: 0.9, n: 8 },
+    };
+    const firstRun = {
+      retrieval_hit_at_8: { value: 0.7647, target: 0.9, n: 17 },
+      citation_accuracy: { value: 0.5333, target: 0.85, n: 17 },
+      answer_correctness: { value: 0.5882, target: 0.8, n: 17 },
+      refusal_accuracy: { value: 1.0, target: 0.9, n: 8 },
+    };
+    await page.route("**/api/meta", async (route) => {
+      await route.fulfill({
+        json: {
+          title: "WHO Guidelines for Malaria",
+          version_date: "2026-09-10",
+          licence: "CC BY-NC-SA 3.0 IGO",
+          latest_evaluation: {
+            date: "2026-12-30T17:34:18.971035+00:00",
+            git_commit: "4f210ffabcdef1234567890",
+            chat_model: "gpt-4.1-mini",
+            embedding_model: "text-embedding-3-small",
+            num_questions: 25,
+            measures: { overall: corrected, tune: corrected, report: corrected },
+            failures: [],
+            first_run_measures: { overall: firstRun, tune: firstRun, report: firstRun },
+          },
+        },
+      });
+    });
+    await page.goto("/about/");
+    const evalSection = page.getByTestId("evaluation-summary");
+    await expect(evalSection).toBeVisible();
+    await expect(evalSection).toContainText("100%");
+    await expect(evalSection).toContainText("76.5%");
+    await expect(evalSection).toContainText("53.3%");
+    await expect(page.getByTestId("evaluation-correction-note")).toBeVisible();
+  });
 });
