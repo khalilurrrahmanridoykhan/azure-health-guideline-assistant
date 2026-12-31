@@ -33,7 +33,7 @@ variable "owner_principal_name" {
 }
 
 variable "github_repository" {
-  description = "GitHub \"owner/repo\" this deploy identity trusts - scoped to its main branch only (build brief section 11)."
+  description = "GitHub \"owner/repo\" this deploy identity trusts - scoped to its main branch only (build brief section 11). If either the owner or the repo has ever been renamed, GitHub's OIDC subject claim appends their immutable database IDs (\"owner@owner_id/repo@repo_id\") instead of the plain form - check azure/login's own job log on a failed run (\"Federated token details\" / \"subject claim\") or `gh api repos/<owner>/<repo> --jq '{owner_id: .owner.id, repo_id: .id}'`, and use that exact string here if so."
   type        = string
 }
 

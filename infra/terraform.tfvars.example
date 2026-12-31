@@ -5,6 +5,9 @@
 owner_object_id      = "00000000-0000-0000-0000-000000000000"
 owner_principal_name = "you@example.com"
 
+# If the owner or repo has ever been renamed, GitHub's OIDC subject
+# claim appends their immutable IDs instead - see variables.tf for how
+# to check.
 github_repository = "your-github-username/your-repo-name"
 
 # Only set this if you already granted yourself "Cognitive Services
