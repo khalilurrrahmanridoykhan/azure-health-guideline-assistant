@@ -6,6 +6,14 @@ resource "azurerm_container_app_environment" "main" {
   resource_group_name        = data.azurerm_resource_group.existing.name
   log_analytics_workspace_id = azurerm_log_analytics_workspace.main.id
   logs_destination           = "log-analytics"
+
+  lifecycle {
+    # Azure always attaches an implicit "Consumption" workload profile even
+    # though none is requested here, and reports it back on every refresh -
+    # without this, Terraform reads that as drift and tries to remove it
+    # every plan.
+    ignore_changes = [workload_profile]
+  }
 }
 
 resource "azurerm_container_app" "app" {
@@ -93,7 +101,20 @@ resource "azurerm_container_app" "app" {
 
   lifecycle {
     # GitHub Actions updates the image after each push to main (build
-    # brief section 11) - Terraform never fights that.
-    ignore_changes = [template[0].container[0].image]
+    # brief section 11) - Terraform never fights that. The rest here are
+    # Azure's own implicit defaults (an http-based scale rule, "http"
+    # transport, a workload profile name, 0-valued scale timers) that get
+    # applied without ever being requested in this config and reported
+    # back on every refresh - without ignoring them, Terraform would try
+    # to strip them out every plan.
+    ignore_changes = [
+      template[0].container[0].image,
+      template[0].http_scale_rule,
+      template[0].cooldown_period_in_seconds,
+      template[0].polling_interval_in_seconds,
+      ingress[0].transport,
+      ingress[0].traffic_weight,
+      workload_profile_name,
+    ]
   }
 }
