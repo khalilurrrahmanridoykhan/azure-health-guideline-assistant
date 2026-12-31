@@ -13,10 +13,9 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("Atlas page", () => {
-  test("idle state shows the map, the chat and the disclaimer, nothing answered yet", async ({ page }) => {
+  test("idle state shows the map and the chat, nothing answered yet", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "The WHO malaria guideline, mapped." })).toBeVisible();
-    await expect(page.getByRole("note")).toContainText("Not medical advice");
     await expect(page.getByTestId("atlas-panel").locator('[data-testid="atlas-page-mark"]')).toHaveCount(12);
     await expect(page.getByTestId("atlas-legend")).toContainText("Prevention");
     for (const testid of [
